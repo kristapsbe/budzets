@@ -14,7 +14,7 @@ month at a glance, and backups are files you save yourself to Google Drive or th
 
 ## Building
 
-Requirements: Android Studio with its bundled JDK, and the Android SDK (compileSdk 37). The
+Requirements: Android Studio with its bundled JDK, and the Android SDK (compileSdk 37.2). The
 project uses Gradle 9.8.1 and AGP 9.5.1, and supports Android 9 (API 28) and up.
 
 Kotlin is 2.4.21: the `kotlin` version in `gradle/libs.versions.toml`. AGP 9 bundles an older

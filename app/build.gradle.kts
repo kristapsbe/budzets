@@ -21,15 +21,17 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "lv.kristapsbe.budzets"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
         applicationId = "lv.kristapsbe.budzets"
         minSdk = 28
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "1.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
