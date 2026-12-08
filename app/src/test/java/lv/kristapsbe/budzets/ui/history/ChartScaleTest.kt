@@ -1,5 +1,10 @@
 package lv.kristapsbe.budzets.ui.history
 
+import lv.kristapsbe.budzets.domain.calculation.BurnDown
+import lv.kristapsbe.budzets.domain.calculation.BurnDownDay
+import lv.kristapsbe.budzets.domain.eur
+import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.ym
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +56,14 @@ class ChartScaleTest {
         assertEquals(0L, scale.top)
         assertTrue(scale.bottom <= -40_000 && scale.ticks.size in 3..5)
         assertEquals(1f, scale.fraction(0))
+    }
+
+    @Test
+    fun `the burn-down's scale reaches down to where the guide ends in debt`() {
+        // €700 left after €300 of debt, nothing spent: the guide runs on to -€300 (Q57).
+        val days = (1..5).map { BurnDownDay(it, eur(700), Money.ZERO, Money.ZERO, eur(700)) }
+        val scale = burnDownScale(BurnDown(ym("2026-04"), eur(700), eur(300), days), 100)
+        assertTrue("$scale", scale.bottom <= -30_000 && scale.top >= 70_000)
     }
 
     @Test

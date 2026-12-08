@@ -1911,9 +1911,10 @@ from how a debug build runs its first frame, and a release build stays far below
   - **Guide:** `available(d) − expectedSpend(available(d), d, N)`.
     - The half-up rounding is now `PaceCalculator.expectedSpend`, shared with `pace`, so on today
       the guide is the Overview's pace guide as an amount left, to the cent. "Above the line" and
-      the Overview's status agree, apart from Watch's 10% margin.
+      the Overview's status agree, apart from Watch's 10% margin. *Since Q57, only without debt.*
     - A boost raises it by boost × (N − d) / N, and it still reaches zero at the month's end.
     - With debt as large as the budget there is nothing to spend evenly, so it stays at the start.
+      *Superseded on 2026-12-08 by Q57:* with debt it spends the budget before debt.
   - **No budget** (`overallEffective` not positive, as for the pace guide): no chart, the words "No
     budget set" in its place.
 - **Limits, not changed:**
@@ -2429,6 +2430,54 @@ from how a debug build runs its first frame, and a release build stays far below
 - **Emulator note:** after `dumpsys battery unplug`, the non-waking midnight alarm was 2.5 min
   overdue and undelivered, with a `battery_saver` policy listed. It fired the moment
   `dumpsys battery reset` ran. Reset the battery before testing alarms.
+
+## Burn-down guide in debt (2026-12-08)
+
+- **Asked for:** the burn-down's pace guide was flat in debt, which made it useless. It should show
+  spending at the budget's pace, so the user can tell whether the debt will likely grow or shrink
+  by the month's end.
+- **Q57** (both recommended options):
+  - **When:** whenever the month carries debt, not only once the debt is as large as the budget.
+    That keeps one rule, with no jump where debt passes the budget. (With "only from the budget up",
+    €950 of debt on €1,000 would still give a nearly flat guide.)
+  - **Words:** only the guide's sentence changes, to "over by" below zero. There's no new line on
+    where the debt is heading: the chart nets all categories, but closing doesn't (a category under
+    budget saves into its own pocket rather than paying another's debt), so such a line could be
+    wrong.
+  - Supersedes the Q51 note "With debt as large as the budget there is nothing to spend evenly".
+- **The rule** (`BurnDown.guide`, signature unchanged): `available(d) − expectedSpend(available(d) +
+  debt, d, N)`.
+  - `available + debt` is the budget before debt plus the boosts so far, which is positive whenever
+    there is a burn-down.
+  - Without debt it is the old formula to the cent: it reaches zero at the month's end, and on today
+    it is still the Overview's pace guide.
+  - With debt it starts where the line starts and ends at −debt, the debt carried in. Ending above
+    that point means the debt shrank, below it that it grew, and above zero that it's paid off. A
+    boost still raises it by boost × (N − d) / N, and it never goes below −debt.
+- **Deliberately unchanged:** the Overview's pace guide and status, the daily amount and the widget
+  still measure against what the month can spend after debt (Q43), so paying the debt off stays
+  their target. In debt the chart's guide on today therefore differs from the Overview's pace guide.
+- **Code:**
+  - `burnDownScale` also takes in the guide's end, which is its lowest point. Otherwise the guide's
+    tail ran off the bottom of the plot whenever nothing else went that low.
+  - `burnDownGuide` says "At an even pace, it would be over by €X by today" when the guide is below
+    zero, as `burnDownLeft` and `burnDownLikely` do. It is still null once the whole month is shown:
+    on the last day it would only repeat the debt the start line names. The TalkBack sentence
+    follows.
+  - New string `burn_down_guide_over`. Its Latvian, "Tērējot vienmērīgi, līdz šodienai būtu
+    pārsniegts par …", joins the translation awaiting the user's read.
+  - Baseline Profiles: no signature changed and the history screen isn't profiled; no edit.
+- **Verified:**
+  - 557 tests (3 new), three clean full runs:
+    - `BurnDownTest`: the debt-larger-than-budget test rewritten (−€200 → −€700 on the 15th →
+      −€1,200), plus partial debt with a boost (ends at −debt, never below it).
+    - `SpendingHistoryContentTest`: "over by" in the text and the TalkBack sentence, and the €40-debt
+      case's guide.
+    - `ChartScaleTest`: the scale reaches the guide's end.
+  - Lint 0 errors; the 11 warnings are all version notices (AGP, Gradle and dependencies).
+- **Not verified:** the emulator. The change was committed at the user's request before the
+  emulator check, so the chart in debt hasn't been seen on a device yet. Nor a real phone or
+  TalkBack spoken aloud.
 
 ## Open questions
 

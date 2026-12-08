@@ -412,6 +412,7 @@
     <string name="burn_down_started_after_debt">Sākumā: %1$s (pēc parāda %2$s)</string>
     <string name="burn_down_boosts">Papildinājumi: %1$s</string>
     <string name="burn_down_guide">Tērējot vienmērīgi, līdz šodienai paliktu %1$s</string>
+    <string name="burn_down_guide_over">Tērējot vienmērīgi, līdz šodienai būtu pārsniegts par %1$s</string>
     <string name="burn_down_legend_left">Atlikums</string>
     <string name="burn_down_legend_guide">Tempa orientieris</string>
     <string name="burn_down_legend_boost">Papildinājums</string>

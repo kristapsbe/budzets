@@ -139,8 +139,11 @@ you tap in the charts below.
 - It falls with each day's spending, and steps up (blue) on the day a boost was added.
 - It runs to today, or to the end of a past month, and turns red below zero. In the current month
   it ends at the Overview's "left" figure.
-- The dashed pace guide is what would be left at an even pace. It rises with each boost, reaches
-  zero at the month's end, and on today it is the Overview's pace guide.
+- The dashed pace guide is what would be left spending the budget at an even pace. It rises with
+  each boost.
+  - Without debt it reaches zero at the month's end, and on today it is the Overview's pace guide.
+  - With debt it spends the budget before the debt, so it ends at the debt carried in. Ending above
+    that point means the debt shrank; ending below it means the debt grew.
 - One-off boosts don't move the line, since they go to the surplus, not the budget.
 - A month with no budget shows "No budget set" in its place.
 
