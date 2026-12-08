@@ -155,7 +155,20 @@ class SpendingHistoryContentTest {
         show(ready(burnDown = burnDown(debt = eur(40))))
         compose.onNodeWithText("Started with €460.00, after €40.00 of debt").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("€350.00 left").performScrollTo().assertIsDisplayed()
+        // Q57: the €500 budget spent evenly by the 15th is €250, from the €460 left after debt.
+        compose.onNodeWithText("At an even pace, €210.00 would be left by today").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Boost added").assertDoesNotExist()
+    }
+
+    @Test
+    fun `with debt larger than the budget the guide says over by`() {
+        show(ready(burnDown = burnDown(debt = eur(600))))
+        // From -€100 after debt, €250 of the €500 budget spent evenly by the 15th.
+        compose.onNodeWithContentDescription(
+            "Over by €210.00. At an even pace, it would be over by €350.00 by today",
+            substring = true,
+        ).assertIsDisplayed()
+        compose.onNodeWithText("At an even pace, it would be over by €350.00 by today").performScrollTo().assertIsDisplayed()
     }
 
     @Test

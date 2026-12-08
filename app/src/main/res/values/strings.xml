@@ -407,6 +407,8 @@
     <!-- %1$s is signed, e.g. "+€50.00". -->
     <string name="burn_down_boosts">Boosts %1$s</string>
     <string name="burn_down_guide">At an even pace, %1$s would be left by today</string>
+    <!-- With debt the guide spends the budget before debt, so it can go below zero. -->
+    <string name="burn_down_guide_over">At an even pace, it would be over by %1$s by today</string>
     <string name="burn_down_legend_left">Left to spend</string>
     <string name="burn_down_legend_guide">Pace guide</string>
     <string name="burn_down_legend_boost">Boost added</string>

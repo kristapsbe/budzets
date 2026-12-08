@@ -55,9 +55,13 @@ private fun dayLabelsHeight(): Dp {
     return with(LocalDensity.current) { remember(style) { measurer.measure("0", style).size.height }.toDp() } + DayLabelGap
 }
 
-/** The burn-down's scale: around zero, from the lowest point left to the most the month could spend. */
+/**
+ * The burn-down's scale: around zero, from the lowest point left to the most the month could spend.
+ * The guide's end is in it too: with debt it ends below zero (Q57), and that is its lowest point.
+ */
 internal fun burnDownScale(burnDown: BurnDown, unitMinor: Long): ChartScale {
-    val values = listOf(burnDown.start.minor) + burnDown.days.flatMap { listOf(it.available.minor, it.left.minor) } +
+    val values = listOf(burnDown.start.minor, burnDown.guide(burnDown.available, burnDown.daysInMonth).minor) +
+        burnDown.days.flatMap { listOf(it.available.minor, it.left.minor) } +
         burnDown.projection.orEmpty().flatMap { listOf(it.low.minor, it.high.minor) }
     return ChartScale.around(minOf(0L, values.min()), maxOf(0L, values.max()), unitMinor)
 }
@@ -65,7 +69,8 @@ internal fun burnDownScale(burnDown: BurnDown, unitMinor: Long): ChartScale {
 /**
  * What is left of the month's budget, day by day (Q50–Q52): a line from what the month started
  * with, down with each day's spending and up on the day a boost was added, to today or the
- * month's end. Below zero it turns red. A dashed pace guide (Q51) runs to zero at the month's end.
+ * month's end. Below zero it turns red. A dashed pace guide (Q51) runs to zero at the month's end,
+ * or with debt to the debt carried in (Q57).
  * In the month under way a dotted line and a shaded band carry on to where it will likely end (Q53).
  * The whole chart is one node for TalkBack, described by [description].
  */
@@ -203,11 +208,17 @@ internal fun burnDownLeft(burnDown: BurnDown, money: MoneyFormatter): String =
     if (burnDown.left.isNegative) stringResource(R.string.over_by_amount, money.format(-burnDown.left))
     else stringResource(R.string.remaining_amount, money.format(burnDown.left))
 
-/** What the pace guide says for today; null once the whole month is shown, when it is zero. */
+/**
+ * What the pace guide says for today, "over by" once it is below zero, as it can be with debt
+ * (Q57). null once the whole month is shown, when it is zero or only the debt the start names.
+ */
 @Composable
-internal fun burnDownGuide(burnDown: BurnDown, money: MoneyFormatter): String? =
-    if (burnDown.isComplete || burnDown.days.isEmpty()) null
-    else stringResource(R.string.burn_down_guide, money.format(burnDown.guide(burnDown.available, burnDown.days.size)))
+internal fun burnDownGuide(burnDown: BurnDown, money: MoneyFormatter): String? {
+    if (burnDown.isComplete || burnDown.days.isEmpty()) return null
+    val guide = burnDown.guide(burnDown.available, burnDown.days.size)
+    return if (guide.isNegative) stringResource(R.string.burn_down_guide_over, money.format(-guide))
+    else stringResource(R.string.burn_down_guide, money.format(guide))
+}
 
 /** "Likely €120.00 left at the month's end", or over; null without a forecast. */
 @Composable

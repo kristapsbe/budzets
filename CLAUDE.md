@@ -28,7 +28,7 @@ Read these before changing behaviour:
   - Avoid unrelated refactors and new dependencies.
 - **Ask before building product behaviour that isn't settled.**
   - Put the question with a recommended option first.
-  - Record the answer in `IMPLEMENTATION_NOTES.md` as the next Q number (next: **Q57**).
+  - Record the answer in `IMPLEMENTATION_NOTES.md` as the next Q number (next: **Q58**).
   - Mark any answer it supersedes.
 - **Write up each change in `IMPLEMENTATION_NOTES.md`.**
   - Add a dated section with the decisions, deviations and verification.
@@ -65,7 +65,7 @@ echo "tests $(grep -ho '<testsuite [^>]*' $f/*.xml | grep -o ' tests="[0-9]*"' |
      "failed $(grep -ho '<testsuite [^>]*' $f/*.xml | grep -o ' failures="[0-9]*"\| errors="[0-9]*"' | tr -dc '0-9\n' | paste -sd+ - | bc)"
 ```
 
-Run the full suite **three times** before reporting a change as done; the last change ended at 554
+Run the full suite **three times** before reporting a change as done; the last change ended at 557
 tests.
 
 Known flakes:

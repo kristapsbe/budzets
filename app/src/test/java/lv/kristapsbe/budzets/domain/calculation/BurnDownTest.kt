@@ -144,12 +144,37 @@ class BurnDownTest {
         val burnDown = of(carried)!!
         assertEquals(eur(-200), burnDown.start)
         assertEquals(eur(-200), burnDown.left)
-        // Nothing to spend evenly: the guide stays where the start is.
-        assertEquals(eur(-200), burnDown.guide(burnDown.available, 15))
+        // Q57: the guide spends the €1,000 budget evenly, so it ends at the €1,200 carried in.
+        assertEquals(eur(-200), burnDown.guide(burnDown.start, 0))
+        assertEquals(eur(-700), burnDown.guide(burnDown.available, 15))
+        assertEquals(eur(-1200), burnDown.guide(burnDown.available, 30))
     }
 
     @Test
-    fun `the guide on today is the Overview's pace guide as an amount left`() {
+    fun `with debt the guide spends the budget before debt and ends at the debt carried in`() {
+        val carried = MonthSummaryCalculator.withDebt(
+            summary(spent = eur(100), foodBoost = eur(50)),
+            mapOf(FUN_POCKET to eur(-120)),
+            currentMonth = april,
+            closedMonths = emptySet(),
+        )
+        val boosts = listOf(boost(eur(50), "2026-04-12T10:00:00Z"))
+        val burnDown = of(carried, boosts, mapOf(day(2) to eur(100)))!!
+        assertEquals(eur(880), burnDown.start)
+        assertEquals(eur(930), burnDown.available)
+
+        assertEquals(burnDown.start, burnDown.guide(burnDown.start, 0))
+        // €1,050 (budget and boost) spent evenly by the 15th is €525.
+        assertEquals(eur(405), burnDown.guide(burnDown.available, 15))
+        assertEquals(-burnDown.debt, burnDown.guide(burnDown.available, 30))
+        // Ending above the guide's end means the debt shrank; the guide itself never goes below it.
+        val points = burnDown.days.map { burnDown.guide(it.available, it.day) } +
+            (burnDown.days.size..30).map { burnDown.guide(burnDown.available, it) }
+        assertTrue(points.all { it >= -burnDown.debt })
+    }
+
+    @Test
+    fun `without debt the guide on today is the Overview's pace guide as an amount left`() {
         val month = summary(spent = eur(333), foodBoost = eur(77, 77))
         val boosts = listOf(boost(eur(77, 77), "2026-04-06T10:00:00Z"))
         val burnDown = of(month, boosts, mapOf(day(4) to eur(333)))!!

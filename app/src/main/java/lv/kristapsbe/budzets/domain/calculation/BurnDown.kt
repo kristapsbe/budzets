@@ -60,12 +60,18 @@ data class BurnDown(
     val isComplete: Boolean get() = days.size == daysInMonth
 
     /**
-     * The pace guide as an amount left (Q51): what would be left after [elapsed] days spending
-     * [available] evenly over the month. On today it is the Overview's pace guide taken from what
-     * the month can spend, rounded the same way, so the two agree on whether spending is ahead.
+     * The pace guide as an amount left (Q51): what would be left after [elapsed] days spending the
+     * budget evenly over the month, from [available] (what the month can spend, debt taken out).
+     *
+     * Without debt it spends [available] and reaches zero at the month's end. On today it is then
+     * the Overview's pace guide, rounded the same way, so the two agree on whether spending is ahead.
+     *
+     * With debt (Q57) it spends the budget before debt, [available] + [debt], so it ends the month
+     * at the debt carried in: ending above it means the debt shrank, below it that it grew. It never
+     * goes below that, and it no longer matches the Overview's pace guide, which spends [available].
      */
     fun guide(available: Money, elapsed: Int): Money =
-        available - PaceCalculator.expectedSpend(available, elapsed, daysInMonth)
+        available - PaceCalculator.expectedSpend(available + debt, elapsed, daysInMonth)
 
     /** What will likely be left at the month's end; null without a [projection]. */
     val likelyLeft: Estimate? get() = projection?.lastOrNull()
