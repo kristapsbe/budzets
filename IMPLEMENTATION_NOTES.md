@@ -2479,6 +2479,52 @@ from how a debug build runs its first frame, and a release build stays far below
   emulator check, so the chart in debt hasn't been seen on a device yet. Nor a real phone or
   TalkBack spoken aloud.
 
+## compileSdk 37.2 (2026-12-08)
+
+- **Why:** the user's dependency bumps (below) brought Compose 1.13.1, and the build failed in
+  `checkDebugAarMetadata`: Compose 1.13 requires compileSdk 37.1 or later (`minCompileSdk=37`,
+  `minCompileMinorSdk=1`). Compose 1.13.0 requires the same, so any Compose 1.13 needs this.
+- **Change:** `compileSdk { version = release(37) { minorApiLevel = 2 } }` in `app` and
+  `baselineprofile`, so the two modules stay in step. `targetSdk` stays 37 and `minSdk` stays 28.
+  - Platform 37.2 r02 was released 2026-10-28 (the zip's Last-Modified), so it meets the two-week
+    rule. AGP downloaded `platforms;android-37.2` on the first build, because the SDK license was
+    already accepted.
+- **The user's bumps in the same working tree**, with release dates from the POMs' Last-Modified:
+
+  | What | From | To | Released | Two weeks old on |
+  |---|---|---|---|---|
+  | AGP | 9.5.1 | 9.5.3 | 2026-11-25 | 2026-12-09 |
+  | Lifecycle | 2.11.0 | 2.11.1 | 2026-11-19 | met |
+  | Kotlin | 2.4.21 | 2.5.0 | 2026-12-02 | 2026-12-16 |
+  | Compose BOM | 2026.09.00 | 2026.12.00 (Compose 1.13.1) | 2026-12-02 | 2026-12-16 |
+  | Robolectric | 4.18 | 4.18.1 | 2026-11-18 | met |
+
+  - On 2026-12-08, AGP, Kotlin and the BOM were younger than the two-week rule allows.
+    BOM 2026.11.01 (Compose 1.13.0, released 2026-11-19) would meet it.
+- **`MonthPagerTest` under Compose 1.13:** the two "springs back" tests failed in every run. Their
+  drag was 40 px in a single move. Compose UI 1.13 fixed the velocity tracker's minimum sample size
+  (`isVelocityTrackerMinSampleSizeFixEnabled` in the release notes), so that move now measures as
+  a fling, and the pager went on to May and reported it.
+  - A probe showed that a slow 40 px drag (8 moves of 5 px, 50 ms apart) still springs back with
+    nothing reported. So the app's spring-back still works; only the test's gesture had become a
+    flick.
+  - The tests now use that slow drag (`shortSlowDrag`). The app code is unchanged.
+  - On a phone, a finger gives many samples, so only very short, very quick flicks should behave
+    differently: they now change month, as a flick should. This hasn't been checked on a device.
+- **Verified:**
+  - `assembleDebug` passes. Lint: 0 errors; its 2 warnings are version notices.
+  - Unit tests: 557, with `MonthPagerTest` 9/9. Over 14 full runs, 11 were clean:
+    - `MoveAndBoostViewModelTest` › "adding to a pocket that owes nothing … can still be paid off"
+      failed in 3 of them: Food, the source, was offered as a destination. It passed 5/5 alone, and
+      clean `main` (in a temporary worktree) passed 8 full runs out of 8. So it is probably new with
+      the upgrades, but that isn't proven, and it hasn't been looked into.
+    - `BudgetsViewModelTest` failed once with "Dispatchers.Main is used concurrently with setting
+      it", the known race.
+  - New compiler warnings: 10 uses of Material 3's `ListItem` with `headlineContent` (now
+    deprecated in favour of a trailing `content` lambda), and an unused `runCatching` result at
+    `WidgetRefresh.kt:78`. Left for a separate change.
+- **Not verified:** the emulator, a release build, and the Baseline Profiles against Compose 1.13.
+
 ## Open questions
 
 - Reopening a month that paid off a debt (see "Debt, and amounts that aren't set"): change the

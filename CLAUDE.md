@@ -43,7 +43,7 @@ Read these before changing behaviour:
 
 ## Setup and commands
 
-Needs Android Studio with its bundled JDK and the Android SDK (compileSdk/targetSdk 37, minSdk 28).
+Needs Android Studio with its bundled JDK and the Android SDK (compileSdk 37.2, targetSdk 37, minSdk 28).
 The Gradle daemon JVM toolchain is resolved by foojay (`gradle/gradle-daemon-jvm.properties`). The
 configuration cache is on.
 

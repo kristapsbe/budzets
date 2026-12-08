@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -45,6 +46,16 @@ class MonthPagerTest {
     private var month by mutableStateOf(ym("2026-04"))
     private val reported = mutableListOf<YearMonth>()
 
+    /**
+     * 40 px, slowly enough that it can only spring back. Since Compose 1.13 the velocity tracker
+     * also measures a single quick move, so 40 px in one move is a fling to the next month.
+     */
+    private fun TouchInjectionScope.shortSlowDrag() {
+        down(center)
+        repeat(8) { moveBy(Offset(-5f, 0f), delayMillis = 50) }
+        up()
+    }
+
     /** Follows reports as a ViewModel does, so a wrong one would really move the selection. */
     private fun show() {
         compose.setContent {
@@ -77,11 +88,7 @@ class MonthPagerTest {
     @Test
     fun `a short drag springs back and reports nothing`() {
         show()
-        compose.onNodeWithTag("pager").performTouchInput {
-            down(center)
-            moveBy(Offset(-40f, 0f))
-            up()
-        }
+        compose.onNodeWithTag("pager").performTouchInput { shortSlowDrag() }
         compose.waitForIdle()
         compose.onNodeWithText("2026-04").assertIsDisplayed()
         assertTrue(reported.isEmpty())
@@ -174,11 +181,7 @@ class MonthPagerTest {
         showWithSavedState()
         compose.onNodeWithText("2026-04 taps 0").performClick()
 
-        compose.onNodeWithTag("pager").performTouchInput {
-            down(center)
-            moveBy(Offset(-40f, 0f))
-            up()
-        }
+        compose.onNodeWithTag("pager").performTouchInput { shortSlowDrag() }
         compose.waitForIdle()
         compose.onNodeWithText("2026-04 taps 1").assertIsDisplayed()
     }
