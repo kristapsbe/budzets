@@ -124,7 +124,13 @@ surplus and never netted against it.
   **Pay off** to move saved surplus in at once: on the Surplus tab, or on the category's spending
   from the Overview. It fills in the debt, or all that's saved if that is less, and takes it from
   all the saved surplus: Unallocated first, then the categories with the most. **Add surplus** does
-  the same for a category that isn't in debt, with the amount left to you.
+  the same for a category that isn't in debt, with the amount left to you. That money is kept for
+  the category; it doesn't change this month's budget.
+- **Covering this month's overspending.** Use **Boost** on the category's spending, under the
+  surplus line. It raises the category's budget for this month, filling in what the category is
+  over by. It takes from all the saved surplus, starting with the category's own and then
+  Unallocated, with one boost per pocket that gives. It isn't offered while the category is in
+  debt: pay that off first.
 - Closed, past and future months are shown without it, and so is a month with no budget.
 - **A category with no amount set counts as zero** in any month that has a budget, so everything
   spent in it is over.

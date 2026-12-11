@@ -22,13 +22,16 @@ import lv.kristapsbe.budzets.data.repository.SurplusRepository
 import lv.kristapsbe.budzets.domain.calculation.AmountError
 import lv.kristapsbe.budzets.domain.calculation.AmountParser
 import lv.kristapsbe.budzets.domain.calculation.MonthSummary
+import lv.kristapsbe.budzets.domain.calculation.MonthSummaryCalculator
 import lv.kristapsbe.budzets.domain.model.Category
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.Outcome
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
+import lv.kristapsbe.budzets.domain.surplus.SurplusDraw
 import lv.kristapsbe.budzets.domain.surplus.SurplusError
+import lv.kristapsbe.budzets.domain.surplus.SurplusLedger
 import lv.kristapsbe.budzets.ui.components.showsWhileTyping
 import lv.kristapsbe.budzets.util.amountInputChars
 import lv.kristapsbe.budzets.util.formatForInput
@@ -36,11 +39,13 @@ import java.text.DecimalFormatSymbols
 import java.time.Clock
 import java.time.YearMonth
 
+/** @property fromAll take from the saved surplus as a whole (Q59); [source] is then null. */
 data class BoostForm(
     val destination: CategoryId? = null,
     val source: SurplusPocket? = null,
     val amountText: String = "",
     val note: String = "",
+    val fromAll: Boolean = false,
 )
 
 sealed interface BoostState {
@@ -66,15 +71,22 @@ sealed interface BoostState {
         val missingSource: Boolean,
         val isSaving: Boolean = false,
         val failed: Boolean = false,
+        /** All the saved surplus (Q59); null, and not offered, unless at least two pockets have surplus. */
+        val allSurplus: Money? = null,
+        /** While [BoostForm.fromAll] and the amount can be reserved: what each pocket gives, in order. */
+        val draw: List<PocketChoice> = emptyList(),
     ) : BoostState {
-        val available: Money? get() = sources.firstOrNull { it.label.pocket == form.source }?.balance
+        val available: Money?
+            get() = if (form.fromAll) allSurplus else sources.firstOrNull { it.label.pocket == form.source }?.balance
     }
 }
 
 /**
  * Raises one category's budget for one month with saved surplus (spec §6.7). Only the current
  * month and later months that aren't closed can be boosted; the amount is reserved in the
- * ledger, so it can't be used twice. Route arguments: `categoryId`, `month`.
+ * ledger, so it can't be used twice. Route arguments: `categoryId`, `month`. With `categoryId`,
+ * as from a category's spending (Q58), the source is all the saved surplus when more than one
+ * pocket has some, and an overspent category in the current month gets what it is over by.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BoostViewModel(
@@ -114,6 +126,7 @@ class BoostViewModel(
             source = savedState.get<String>(KEY_SOURCE)?.let(::pocketFromKey),
             amountText = savedState[KEY_AMOUNT] ?: "",
             note = savedState[KEY_NOTE] ?: "",
+            fromAll = savedState.get<Boolean>(KEY_FROM_ALL) == true,
         ),
     )
         private set
@@ -130,7 +143,10 @@ class BoostViewModel(
             }
             val parsed = AmountParser.parse(form.amountText, ref.currency)
             val amount = (parsed as? Outcome.Ok)?.value
-            val available = sources.firstOrNull { it.label.pocket == form.source }?.balance
+            val allSurplus = SurplusLedger.saved(ref.balances).takeIf { sources.size >= 2 }
+            val available = if (form.fromAll) allSurplus else sources.firstOrNull { it.label.pocket == form.source }?.balance
+            val own = form.destination?.let { SurplusPocket.Category(it) }
+            val draw = if (form.fromAll && allSurplus != null && amount != null) SurplusDraw.plan(ref.balances, null, amount, own).orEmpty() else emptyList()
             val error = (parsed as? Outcome.Err)?.error
             return BoostState.Editing(
                 currency = ref.currency,
@@ -145,9 +161,12 @@ class BoostViewModel(
                 amountError = error?.takeIf { attempted || it.showsWhileTyping },
                 exceedsAvailable = available?.takeIf { amount != null && amount > it },
                 missingDestination = attempted && form.destination == null,
-                missingSource = attempted && form.source == null,
+                // "All" can stop being offered if the balances change meanwhile.
+                missingSource = attempted && form.source == null && !(form.fromAll && allSurplus != null),
                 isSaving = saving,
                 failed = failed,
+                allSurplus = allSurplus,
+                draw = draw.map { (pocket, part) -> PocketChoice(pocket.label(byId), part) },
             )
         }
 
@@ -162,12 +181,35 @@ class BoostViewModel(
         }
     }
 
-    /** Preselects the category passed in, and as source its own pocket or else the only one with surplus. */
+    /**
+     * Preselects the category passed in. Its source is all the saved surplus when more than one
+     * pocket has some (Q59), otherwise the one that has. In the current month a category that is
+     * over gets what it is over by, after any debt, as the Overview says it, or as much of that as
+     * there is. Without a category, the only pocket with surplus.
+     */
     private fun initialize(ref: Reference) {
         val positive = ref.balances.filterValues { it.isPositive }.keys
         val destination = savedState.get<String>(ARG_CATEGORY_ID)?.let(::CategoryId)?.takeIf { id -> ref.categories.any { it.id == id && !it.isArchived } }
-        val source = destination?.let { SurplusPocket.Category(it) }?.takeIf { it in positive } ?: positive.singleOrNull()
-        updateForm(form.copy(destination = destination, source = source))
+        if (destination != null) {
+            val fromAll = positive.size >= 2
+            val source = positive.singleOrNull()
+            val available = if (fromAll) SurplusLedger.saved(ref.balances) else source?.let(ref.balances::getValue)
+            val overBy = if (month == current) {
+                MonthSummaryCalculator.withDebt(ref.summary, ref.balances, current, ref.closed)
+                    .categories[destination]?.left?.takeIf { it.isNegative }?.let { -it }
+            } else null
+            val amount = overBy?.let { if (available != null) minOf(it, available) else it }
+            updateForm(
+                form.copy(
+                    destination = destination,
+                    source = source,
+                    fromAll = fromAll,
+                    amountText = amount?.let { formatForInput(it, ref.currency, decimalSeparator) } ?: form.amountText,
+                ),
+            )
+        } else {
+            updateForm(form.copy(source = positive.singleOrNull()))
+        }
         initialized = true
         savedState[KEY_INITIALIZED] = true
     }
@@ -183,7 +225,10 @@ class BoostViewModel(
     }
 
     fun selectDestination(id: CategoryId) = updateForm(form.copy(destination = id))
-    fun selectSource(pocket: SurplusPocket) = updateForm(form.copy(source = pocket))
+    fun selectSource(pocket: SurplusPocket) = updateForm(form.copy(source = pocket, fromAll = false))
+
+    /** Takes from the saved surplus as a whole (Q59). */
+    fun selectAll() = updateForm(form.copy(source = null, fromAll = true))
     fun onAmountChange(text: String) = updateForm(form.copy(amountText = text.amountInputChars()))
     fun onNoteChange(text: String) = updateForm(form.copy(note = text))
 
@@ -199,15 +244,18 @@ class BoostViewModel(
         attempted = true
         savedState[KEY_ATTEMPTED] = true
         val destination = form.destination ?: return
-        val source = form.source ?: return
+        val source = form.source
+        if (source == null && !form.fromAll) return
         val amount = editing.amount ?: return
         val available = editing.available ?: return
         if (amount > available) return
         saving = true
         failed = false
+        val note = form.note.trim().takeIf { it.isNotEmpty() }
         viewModelScope.launch {
             val result = runCatching {
-                surplus.allocateBoost(source, destination, editing.month, amount, form.note.trim().takeIf { it.isNotEmpty() })
+                if (source == null) surplus.allocateBoostFromAll(destination, editing.month, amount, note)
+                else surplus.allocateBoost(source, destination, editing.month, amount, note)
             }.getOrNull()
             saving = false
             if (result is Outcome.Ok) done = true else failed = (result as? Outcome.Err)?.error !is SurplusError.InsufficientSurplus
@@ -220,6 +268,7 @@ class BoostViewModel(
         savedState[KEY_SOURCE] = value.source?.key()
         savedState[KEY_AMOUNT] = value.amountText
         savedState[KEY_NOTE] = value.note
+        savedState[KEY_FROM_ALL] = value.fromAll
     }
 
     companion object {
@@ -231,6 +280,7 @@ class BoostViewModel(
         private const val KEY_SOURCE = "form_source"
         private const val KEY_AMOUNT = "form_amount"
         private const val KEY_NOTE = "form_note"
+        private const val KEY_FROM_ALL = "form_from_all"
         private const val KEY_INITIALIZED = "form_initialized"
         private const val KEY_ATTEMPTED = "form_attempted"
 

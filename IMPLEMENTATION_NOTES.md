@@ -2525,6 +2525,112 @@ from how a debug build runs its first frame, and a release build stays far below
     `WidgetRefresh.kt:78`. Left for a separate change.
 - **Not verified:** the emulator, a release build, and the Baseline Profiles against Compose 1.13.
 
+## Boosting from a category's spending (2026-12-11)
+
+- **Reported:** the user paid off a category's debt, then used **Add surplus** to cover what the
+  category had already overspent this month, and its bar didn't move.
+- **Not a calculation bug.** Add surplus only moves money into the category's pocket for later
+  (Q46). Only a boost raises the month's budget (`CategorySummary.effective`, which the bar reads).
+  - What misled: money moved into a pocket *does* raise the bar while it pays off debt (Q43), and
+    stops once the debt is gone.
+  - The Move screen's text had stopped saying that it leaves the month's budget alone.
+  - The category screen offered Pay off and Add surplus, but no way to boost.
+- **Q58–Q59** (the recommended options):
+  - **Q58 Covering an overspend:** a **Boost** action on the category screen (Overview → category),
+    for this month. It opens Boost with the category chosen and, when the category is over, the
+    amount it is over by filled in. Add surplus keeps setting money aside; Q46 stands.
+  - **Q59 Where a boost takes from:** all saved surplus, as Pay off does (Q47), with one ordinary
+    boost per pocket that gives.
+  - **Decided in the approved plan:** for a boost, the category's **own pocket gives first**, then
+    Unallocated, then the fullest pockets. That money was set aside for that category, often
+    with Add surplus just before. For moves (Q47) the destination is left out, so Unallocated still
+    gives first there.
+- **No ledger, database or backup change.** "From all" writes several plain `BOOST_RESERVE` entries
+  and `Boost` rows, each with one source pocket. So release, close, reopen, backups and the widget
+  needed nothing new.
+- **Code:**
+  - `SurplusDraw.sources` and `plan` take an optional `first` pocket that gives before the rest.
+    `available` doesn't need it, since the order doesn't change a total.
+  - `SurplusOperations.allocateBoostFromAll` shares its checks (`boostRefusal`) and its record
+    building (`boostAllocation`) with `allocateBoost`.
+  - `SurplusRepository.allocateBoostFromAll` writes every entry and boost in one transaction.
+  - **Boost screen:**
+    - `BoostForm.fromAll` is saved in `SavedStateHandle`.
+    - `BoostState.Editing` gains `allSurplus` and `draw`.
+    - The "All saved surplus · €X" chip leads the source chips while at least two pockets have
+      surplus, and "Taken from: …" sits under the amount. Both reuse the Move screen's strings.
+    - With a route `categoryId`:
+      - The source is all saved surplus when two or more pockets have some, otherwise the one that
+        has.
+      - In the current month, a category that is over gets its "Over by" amount (from
+        `MonthSummaryCalculator.withDebt`, as on the Overview), capped at what's available.
+    - Without a category (the Surplus tab's Boost button), only the "All" chip is new.
+  - **Category screen:**
+    - `CategoryPocket.monthOpen` and `canBoost` are new. A category can be boosted when it's active,
+      the month is open, it isn't in debt, and some pocket, its own included, has surplus.
+    - The row reads "Raise this month's budget · Boost", under the pocket line, on its own row so
+      the two buttons don't share a line at large font sizes.
+    - It's hidden while the category is in debt, where Pay off comes first.
+    - `onBoost` is wired only for `CategorySpendingRoute`, not on the Spending tab, like
+      `onAddSurplus`.
+  - **Strings:**
+    - New `category_boost_month`.
+    - `move_explanation` gained "Otherwise it is kept for later and this month's budget stays as it
+      is; a boost is what raises that."
+    - The Latvian for both ("Palielināt šī mēneša budžetu"; "Citādi tas tiek uzkrāts vēlākam, un
+      šī mēneša budžets nemainās; to palielina papildinājums.") joins the translation awaiting the
+      user's read.
+- **Behaviour to know:**
+  - Boosting from a pocket that a close credited makes reopening that month refused, just as a move
+    does. Drawing from several pockets can do that to more months at once. The open question on
+    the reopen rule is unchanged.
+  - With only the category's own pocket saved, Boost from its screen preselects that pocket.
+- **Baseline Profiles:** not regenerated. Four rules in both files were rewritten from `javap`:
+  - `TransactionsActions.<init>` and `TransactionsScreen`, which each have one more `Function1`
+  - `TransactionsScreen$lambda$14`
+  - `ReadyList$lambda$0$0$5` became `$6`, because the new list item shifted the numbering
+  - The other `CategoryPocket` and `TransactionsScreenKt` rules still match. The Boost classes and
+    `SurplusDraw` aren't profiled.
+- **Verified:**
+  - 570 tests (13 new), three clean full runs. Lint: 0 errors; its 2 warnings are version notices.
+    - `SurplusOperationsTest`: the `first` order, the split, and the refusals.
+    - `SurplusRepositoryTest`: the user's case end to end.
+      - Food owes €40 and is €30 over. Pay off leaves it €30 over, and Add surplus leaves that
+        unchanged.
+      - A €30 boost from all takes Food's own €10, then €20 from Unallocated, and leaves €0.00.
+      - Releasing one boost returns only its own part.
+      - A failure half-way leaves no rows.
+    - `MoveAndBoostViewModelTest`: "All" chosen and the over-by amount filled in, capped at what's
+      saved, empty when not over or for a later month, the own pocket first, and process death.
+    - `TransactionsViewModelTest` / `TransactionsContentTest`: `canBoost` and the row.
+    - `SurplusContentTest`: the Boost screen's chip and draw line.
+  - **Emulator** `Medium_Phone_API_37.0`, `-read-only`, debug build. Seeded as at 2026-12-11:
+    November closed with Groceries owing €50, and €40, €50 and €30 saved in three other pockets.
+    A €20 one-off is in Unallocated, and Groceries has spent €460 of €400.
+    - Overview: Groceries "Over by €110.00". The category screen shows only "Debt to repay · Pay
+      off".
+    - **Pay off:** the new Move text shows, taken from Unallocated €20 and Fun €30. Afterwards the
+      screen shows "Saved for this category: €0.00 · Add surplus" and "Raise this month's budget ·
+      Boost".
+    - **Add surplus €10:** the Overview still says "Over by €60.00", which reproduces the report.
+    - **Boost:**
+      - "All saved surplus · €90.00" is chosen and €60.00 filled in.
+      - "Taken from: Groceries €10.00 · Eating out €30.00 · Transport €20.00", previewing
+        €400 + €60 = €460.
+      - After saving: "€0.00 left", "€460.00 of €460.00 · +€60.00 boost", and the bar is full and
+        not red.
+      - The Surplus tab lists three boosts, each with its own Release.
+    - Latvian, dark mode and font scale 1.5: the new row wraps to two lines and nothing is cut off,
+      and the Boost screen's chip wraps.
+  - **R8 release build** with a throwaway key, seed restored:
+    - Pay off then Boost (taken from Eating out €40 and Transport €20) gives the same Overview.
+    - The widget showed €550 of €810. After releasing the €40 boost it showed €770 and saved surplus
+      €70.
+    - Nothing in the crash log.
+  - The `MoveAndBoostViewModelTest` flake noted under "compileSdk 37.2" didn't appear in these
+    three runs.
+- **Not verified:** a real phone, and TalkBack spoken aloud.
+
 ## Open questions
 
 - Reopening a month that paid off a debt (see "Debt, and amounts that aren't set"): change the

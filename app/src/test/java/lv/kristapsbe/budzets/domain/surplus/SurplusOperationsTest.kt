@@ -184,6 +184,69 @@ class SurplusOperationsTest {
     }
 
     @Test
+    fun `a pocket named first gives before Unallocated, and only when it has surplus`() {
+        val balances = mapOf(
+            FOOD_POCKET to eur(5),
+            FUN_POCKET to eur(50),
+            TRAVEL_POCKET to eur(-5),
+            SurplusPocket.Unallocated to eur(10),
+        )
+        assertEquals(
+            listOf(FOOD_POCKET, SurplusPocket.Unallocated, FUN_POCKET),
+            SurplusDraw.sources(balances, to = null, first = FOOD_POCKET).map { it.first },
+        )
+        assertEquals(
+            listOf(FOOD_POCKET to eur(5), SurplusPocket.Unallocated to eur(10), FUN_POCKET to eur(1)),
+            SurplusDraw.plan(balances, to = null, amount = eur(16), first = FOOD_POCKET),
+        )
+        // A first pocket in debt gives nothing; the usual order follows.
+        assertEquals(
+            listOf(SurplusPocket.Unallocated, FUN_POCKET, FOOD_POCKET),
+            SurplusDraw.sources(balances, to = null, first = TRAVEL_POCKET).map { it.first },
+        )
+    }
+
+    @Test
+    fun `a boost from all surplus takes the category's own first, one boost per pocket`() {
+        // Food 100, Unallocated 30, Travel 60; boosting Travel by 80.
+        val ledger = seeded + credit(TRAVEL_POCKET, eur(60))
+        val allocations = ops.allocateBoostFromAll(ledger, TRAVEL, current, eur(80), current, emptySet(), note = "over").ok()
+
+        assertEquals(listOf(TRAVEL_POCKET, SurplusPocket.Unallocated), allocations.map { it.boost.source })
+        assertEquals(listOf(eur(60), eur(20)), allocations.map { it.boost.amount })
+        allocations.forEach { (boost, entry) ->
+            assertEquals(TRAVEL, boost.destination)
+            assertEquals(current, boost.targetMonth)
+            assertEquals(BoostStatus.ACTIVE, boost.status)
+            assertEquals(entry.id, boost.reserveEntryId)
+            assertEquals(boost.id, entry.boostId)
+            assertEquals(LedgerEntryType.BOOST_RESERVE, entry.type)
+            assertEquals(boost.source, entry.pocket)
+            assertEquals(boost.amount, entry.amount)
+            assertEquals("over", entry.note)
+            assertEquals(FIXED_NOW, entry.createdAt)
+        }
+
+        val after = SurplusLedger.balances(ledger + allocations.map { it.entry })
+        assertEquals(Money.ZERO, after[TRAVEL_POCKET])
+        assertEquals(eur(10), after[SurplusPocket.Unallocated])
+        assertEquals(eur(100), after[FOOD_POCKET])
+    }
+
+    @Test
+    fun `a boost from all surplus is refused as a boost from one pocket is`() {
+        assertEquals(SurplusError.NotPositive, ops.allocateBoostFromAll(seeded, FOOD, current, Money.ZERO, current, emptySet()).err())
+        assertEquals(SurplusError.MonthInPast, ops.allocateBoostFromAll(seeded, FOOD, ym("2026-03"), eur(1), current, emptySet()).err())
+        assertEquals(SurplusError.MonthClosed, ops.allocateBoostFromAll(seeded, FOOD, current, eur(1), current, setOf(current)).err())
+        // Its own surplus counts too: everything saved is 130.
+        assertEquals(
+            SurplusError.InsufficientSurplus(eur(130)),
+            ops.allocateBoostFromAll(seeded, FOOD, current, Money(13_001), current, emptySet()).err(),
+        )
+        assertEquals(2, ops.allocateBoostFromAll(seeded, FOOD, ym("2027-01"), eur(130), current, emptySet()).ok().size)
+    }
+
+    @Test
     fun `releasing a boost restores availability once`() {
         val alloc = ops.allocateBoost(seeded, FOOD_POCKET, TRAVEL, current, eur(70), current, emptySet()).ok()
         val release = ops.releaseBoost(alloc.boost, emptySet()).ok()

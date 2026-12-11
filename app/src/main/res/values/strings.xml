@@ -236,6 +236,7 @@
     <string name="add_surplus">Add surplus</string>
     <string name="category_pocket_saved">Saved for this category: %1$s</string>
     <string name="category_pocket_debt">Debt to repay: %1$s</string>
+    <string name="category_boost_month">Raise this month’s budget</string>
     <string name="active_boosts">Active boosts</string>
     <string name="boost_row">+%1$s for %2$s, %3$s</string>
     <string name="boost_from">From %1$s</string>
@@ -260,7 +261,7 @@
 
     <!-- Move surplus / boost -->
     <string name="move">Move</string>
-    <string name="move_explanation">Move all or part of the saved surplus to a category, from one category or from all of them. Moving it into a category in debt pays that debt off.</string>
+    <string name="move_explanation">Move all or part of the saved surplus to a category, from one category or from all of them. Moving it into a category in debt pays that debt off. Otherwise it is kept for later and this month’s budget stays as it is; a boost is what raises that.</string>
     <string name="move_from">From</string>
     <string name="move_to">To</string>
     <!-- %1$s is a category, %2$s an amount: "Eating out owes €40.00." -->

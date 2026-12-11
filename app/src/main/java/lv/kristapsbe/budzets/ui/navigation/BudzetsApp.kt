@@ -194,6 +194,7 @@ fun BudzetsApp(
                     // Pops only this route, so a repeated tap can't pop the screen below it too.
                     onBack = { navController.popBackStack<CategorySpendingRoute>(inclusive = true) },
                     onAddSurplus = { navController.navigate(MoveSurplusRoute(to = SurplusPocket.Category(it).key())) },
+                    onBoost = { navController.navigate(BoostRoute(categoryId = it.value)) },
                 )
             }
             composable<BudgetsRoute> {

@@ -101,8 +101,10 @@ class TransactionsContentTest {
     @Test
     fun `a drill-down into a category in debt offers to pay it off`() {
         var added: CategoryId? = null
-        show(ready(sample, selected = fun_, pocket = CategoryPocket(eur(-40), eur(120))), TransactionsActions(onAddSurplus = { added = it }))
+        show(ready(sample, selected = fun_, pocket = CategoryPocket(eur(-40), eur(120))), TransactionsActions(onAddSurplus = { added = it }, onBoost = {}))
         compose.onNodeWithText("Debt to repay: €40.00").assertIsDisplayed()
+        // Paying off comes first: no boost while in debt (Q58).
+        compose.onNodeWithText("Boost").assertDoesNotExist()
         compose.onNodeWithText("Pay off").performClick()
         assertEquals(fun_, added)
     }
@@ -125,8 +127,24 @@ class TransactionsContentTest {
 
     @Test
     fun `the Spending tab shows no pocket line`() {
-        show(ready(sample, selected = fun_, pocket = CategoryPocket(eur(-40), eur(120))))
-        compose.onNodeWithText("Debt to repay", substring = true).assertDoesNotExist()
+        show(ready(sample, selected = food, pocket = CategoryPocket(eur(25), eur(10))))
+        compose.onNodeWithText("Saved for this category", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Boost").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a drill-down offers to raise this month's budget, apart from adding surplus`() {
+        var boosted: CategoryId? = null
+        show(
+            ready(sample, selected = food, pocket = CategoryPocket(eur(25), eur(0))),
+            TransactionsActions(onAddSurplus = {}, onBoost = { boosted = it }),
+        )
+        // Only its own surplus: nothing to add from elsewhere, but it can still be boosted.
+        compose.onNodeWithText("Saved for this category: €25.00").assertIsDisplayed()
+        compose.onNodeWithText("Add surplus").assertDoesNotExist()
+        compose.onNodeWithText("Raise this month’s budget").assertIsDisplayed()
+        compose.onNodeWithText("Boost").performClick()
+        assertEquals(food, boosted)
     }
 
     @Test

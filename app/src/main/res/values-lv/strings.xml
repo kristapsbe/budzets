@@ -246,6 +246,7 @@
     <string name="add_surplus">Pievienot pārpalikumu</string>
     <string name="category_pocket_saved">Uzkrāts šai kategorijai: %1$s</string>
     <string name="category_pocket_debt">Nomaksājamais parāds: %1$s</string>
+    <string name="category_boost_month">Palielināt šī mēneša budžetu</string>
     <string name="active_boosts">Aktīvie papildinājumi</string>
     <string name="boost_row">+%1$s: %2$s, %3$s</string>
     <string name="boost_from">No: %1$s</string>
@@ -270,7 +271,7 @@
 
     <!-- Move surplus / boost -->
     <string name="move">Pārvietot</string>
-    <string name="move_explanation">Pārvietojiet visu uzkrāto pārpalikumu vai tā daļu uz kategoriju — no vienas kategorijas vai no visām. Pārvietojot to uz kategoriju ar parādu, parāds tiek nomaksāts.</string>
+    <string name="move_explanation">Pārvietojiet visu uzkrāto pārpalikumu vai tā daļu uz kategoriju — no vienas kategorijas vai no visām. Pārvietojot to uz kategoriju ar parādu, parāds tiek nomaksāts. Citādi tas tiek uzkrāts vēlākam, un šī mēneša budžets nemainās; to palielina papildinājums.</string>
     <string name="move_from">No</string>
     <string name="move_to">Uz</string>
     <string name="move_to_owes">%1$s ir parādā %2$s.</string>
