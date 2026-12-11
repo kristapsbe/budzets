@@ -6,6 +6,7 @@ import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.sumMoney
 import lv.kristapsbe.budzets.domain.surplus.Boost
 import lv.kristapsbe.budzets.domain.surplus.BoostStatus
+import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -18,6 +19,8 @@ import java.time.ZoneId
  * @property boostAdded the boosts added on this day; already part of [available].
  * @property spent what was spent on this day.
  * @property left what is left at the end of the day: [available] less everything spent so far.
+ * @property oneOffAdded the one-off boosts added for the month on this day (Q60). They went to the
+ *   surplus, not the budget (Q29), so they are in neither [available] nor [left].
  */
 data class BurnDownDay(
     val day: Int,
@@ -25,6 +28,7 @@ data class BurnDownDay(
     val boostAdded: Money,
     val spent: Money,
     val left: Money,
+    val oneOffAdded: Money = Money.ZERO,
 )
 
 /**
@@ -52,6 +56,9 @@ data class BurnDown(
 
     /** Boosts added during the month, after it started. */
     val boostsAdded: Money get() = days.map { it.boostAdded }.sumMoney()
+
+    /** One-off boosts for the month, those added before it started included (on day 1); in the surplus, not the line (Q60). */
+    val oneOffsAdded: Money get() = days.map { it.oneOffAdded }.sumMoney()
 
     /** What the month can spend now: the start and every boost since. */
     val available: Money get() = days.lastOrNull()?.available ?: start
@@ -96,8 +103,12 @@ object BurnDownCalculator {
      *
      * A boost counts from the day it was added in [zone]. One added before the month is in the
      * start; one dated after the last day shown (only after a clock change) counts on that day.
-     * Released boosts are left out, as the summary leaves them out. One-off boosts change no budget
-     * figure (Q29), so they aren't here at all.
+     * Released boosts are left out, as the summary leaves them out.
+     *
+     * [oneOffs] are the month's one-off boosts still in place (`SurplusLedger.activeOneOffs`). They
+     * change no budget figure (Q29), so they don't move the line; each is only marked on the day it
+     * was added (Q60), one added before the month on day 1 and one dated after the last day shown on
+     * that day. Entries for other months are skipped.
      *
      * [dailySpending] may hold other months' days; only [summary]'s are read. Spending dated after
      * today counts on today, as the daily amount counts it as already spent (Q34). A month after
@@ -109,6 +120,7 @@ object BurnDownCalculator {
         dailySpending: Map<LocalDate, Money>,
         today: LocalDate,
         zone: ZoneId,
+        oneOffs: Iterable<LedgerEntry> = emptyList(),
     ): BurnDown? {
         if (!summary.overallEffective.isPositive) return null
         val month = summary.month
@@ -118,6 +130,7 @@ object BurnDownCalculator {
         // Indexed by day of the month; index 0 is unused.
         val added = MutableList(lastDay + 1) { Money.ZERO }
         val spent = MutableList(lastDay + 1) { Money.ZERO }
+        val oneOffAdded = MutableList(lastDay + 1) { Money.ZERO }
         if (lastDay > 0) {
             for (boost in boosts) {
                 if (boost.targetMonth != month || boost.status != BoostStatus.ACTIVE) continue
@@ -125,6 +138,16 @@ object BurnDownCalculator {
                 if (date < first) continue // in the start
                 val day = if (YearMonth.from(date) == month) minOf(date.dayOfMonth, lastDay) else lastDay
                 added[day] += boost.amount
+            }
+            for (oneOff in oneOffs) {
+                if (oneOff.targetMonth != month) continue
+                val date = oneOff.createdAt.atZone(zone).toLocalDate()
+                val day = when {
+                    date < first -> 1
+                    YearMonth.from(date) == month -> minOf(date.dayOfMonth, lastDay)
+                    else -> lastDay
+                }
+                oneOffAdded[day] += oneOff.amount
             }
             for ((date, amount) in dailySpending) {
                 if (YearMonth.from(date) != month) continue
@@ -140,7 +163,7 @@ object BurnDownCalculator {
         val days = (1..lastDay).map { day ->
             available += added[day]
             left += added[day] - spent[day]
-            BurnDownDay(day, available, added[day], spent[day], left)
+            BurnDownDay(day, available, added[day], spent[day], left, oneOffAdded[day])
         }
         return BurnDown(month, start, summary.debt, days)
     }

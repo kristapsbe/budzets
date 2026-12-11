@@ -36,6 +36,8 @@ import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.surplus.Boost
 import lv.kristapsbe.budzets.domain.surplus.BoostStatus
+import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
+import lv.kristapsbe.budzets.domain.surplus.LedgerEntryType
 import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
 import lv.kristapsbe.budzets.domain.ym
 import lv.kristapsbe.budzets.ui.theme.BudzetsTheme
@@ -86,15 +88,17 @@ class SpendingHistoryContentTest {
         // No surplus results unless a test gives some.
         surplus: List<MonthSurplus> = months.map { MonthSurplus(it.month, null, isClosed = false, runningTotal = Money.ZERO) },
         burnDown: BurnDown? = null,
-    ) = SpendingHistoryUiState.Ready(CurrencySpec.DEFAULT, months, surplus, series, april, selected, highlighted, burnDown)
+        later: List<MonthSurplus> = emptyList(),
+    ) = SpendingHistoryUiState.Ready(CurrencySpec.DEFAULT, months, surplus, series, april, selected, highlighted, burnDown, later = later)
 
-    /** A month of [budget] with [spent] on the 3rd and a [boost] added on the 10th, seen on 15 April. */
+    /** A month of [budget] with [spent] on the 3rd, a [boost] added on the 10th and a [oneOff] on the 5th, seen on 15 April. */
     private fun burnDown(
         month: YearMonth = april,
         budget: Money = eur(500),
         spent: Money = eur(110),
         boost: Money = Money.ZERO,
         debt: Money = Money.ZERO,
+        oneOff: Money = Money.ZERO,
     ): BurnDown {
         val zone = ZoneId.of("Europe/Riga")
         val summary = MonthSummary(month, budget, false, mapOf(food to CategorySummary(food, budget, boost, spent)))
@@ -102,7 +106,10 @@ class SpendingHistoryContentTest {
         val boosts = listOfNotNull(
             if (boost.isPositive) Boost(BoostId("b"), month, food, SurplusPocket.Unallocated, boost, BoostStatus.ACTIVE, LedgerEntryId("e"), month.atDay(10).atStartOfDay(zone).plusHours(12).toInstant()) else null,
         )
-        return BurnDownCalculator.of(summary, boosts, mapOf(month.atDay(3) to spent), LocalDate.of(2026, 4, 15), zone)!!
+        val oneOffs = listOfNotNull(
+            if (oneOff.isPositive) LedgerEntry(LedgerEntryId("o"), LedgerEntryType.ONE_OFF_CREDIT, SurplusPocket.Unallocated, oneOff, month.atDay(5).atStartOfDay(zone).plusHours(12).toInstant(), targetMonth = month) else null,
+        )
+        return BurnDownCalculator.of(summary, boosts, mapOf(month.atDay(3) to spent), LocalDate.of(2026, 4, 15), zone, oneOffs)!!
     }
 
     /** March closed with +€160, February open at -€30, April under way with €400 still unspent. */
@@ -157,6 +164,21 @@ class SpendingHistoryContentTest {
         compose.onNodeWithText("€350.00 left").performScrollTo().assertIsDisplayed()
         // Q57: the €500 budget spent evenly by the 15th is €250, from the €460 left after debt.
         compose.onNodeWithText("At an even pace, €210.00 would be left by today").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Boost added").assertDoesNotExist()
+        compose.onNodeWithText("One-off boost").assertDoesNotExist()
+        compose.onNodeWithText("One-off boosts", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a one-off boost is named under the burn-down and keyed, and leaves what is left alone (Q60)`() {
+        show(ready(burnDown = burnDown(oneOff = eur(200))))
+        compose.onNodeWithContentDescription(
+            "April 2026 (so far): Started with €500.00. One-off boosts +€200.00, in Unallocated surplus. €390.00 left. " +
+                "At an even pace, €250.00 would be left by today",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("One-off boosts +€200.00, in Unallocated surplus").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("€390.00 left").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Boost added").assertDoesNotExist()
     }
 
@@ -439,6 +461,56 @@ class SpendingHistoryContentTest {
     fun `a month without spending has an empty bar and says so`() {
         show(ready(months = listOf(stack(march, eur(500), food to eur(1)), stack(april, eur(500))), selected = april))
         compose.onNodeWithText("Nothing spent this month.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a month's one-off boosts are split from what closing gives, and the legend keys them (Q60)`() {
+        val surplus = listOf(
+            MonthSurplus(march, eur(160), isClosed = true, runningTotal = eur(160)),
+            MonthSurplus(april, eur(600), isClosed = false, runningTotal = eur(760), oneOffs = eur(200)),
+        )
+        show(ready(surplus = surplus))
+        compose.onNodeWithText("Not closed yet: closing it now would add €600.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Closing the month: +€400.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("One-off boosts: +€200.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Not closed yet").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a month with nothing but a one-off has no lighter bar to explain`() {
+        val surplus = listOf(
+            MonthSurplus(march, eur(160), isClosed = true, runningTotal = eur(160)),
+            MonthSurplus(april, eur(200), isClosed = false, runningTotal = eur(360), oneOffs = eur(200)),
+        )
+        show(ready(surplus = surplus))
+        compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Not closed yet").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a later month shown without a forecast is planned, and lists what is in the surplus for it (Q61)`() {
+        val may = ym("2026-05")
+        val june = ym("2026-06")
+        val later = listOf(
+            MonthSurplus(may, null, isClosed = false, runningTotal = eur(530)),
+            MonthSurplus(june, eur(150), isClosed = false, runningTotal = eur(680), boosts = eur(-50), oneOffs = eur(200)),
+        )
+        show(ready(months = threeMonths, surplus = withSurplus, selected = june, later = later))
+        compose.onNode(hasText("June 2026 (planned)") and isHeading()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("One-off boosts: +€200.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Boosts from the surplus: −€50.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Surplus after this month: €680.00").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Hasn’t started yet").assertCountAtLeast(2) // the burn-down and the breakdown
+        compose.onNodeWithText("(forecast)", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription(
+            "June 2026 (planned): Hasn’t started yet. One-off boosts: +€200.00. Boosts from the surplus: −€50.00. Surplus after this month: €680.00",
+        ).assertIsSelected()
+        compose.onNodeWithContentDescription("May 2026 (planned): Hasn’t started yet. Nothing added or taken. Surplus after this month: €530.00")
+            .assertIsNotSelected()
+        // The spending chart has a tab for each too, with nothing spent yet.
+        compose.onNodeWithContentDescription("June 2026 (planned): Hasn’t started yet").assertIsSelected()
+        compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
     }
 }
 

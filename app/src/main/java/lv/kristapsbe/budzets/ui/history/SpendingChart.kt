@@ -64,8 +64,11 @@ internal fun SpendingChart(
     // The budget lines and the whiskers.
     val budgetColor = MaterialTheme.colorScheme.onSurface
     val forecast = state.forecast
+    // A later month (Q61) has nothing spent yet, so no marks; it still needs its tab's words.
+    val notStarted = stringResource(R.string.burn_down_not_started)
     val descriptions = state.months.map { monthDescription(it, state, money, locale) } +
-        forecast?.stacks.orEmpty().map { forecastDescription(it, state.currentMonth, money, locale) }
+        forecast?.stacks.orEmpty().map { forecastDescription(it, state.currentMonth, money, locale) } +
+        state.later.map { monthTitle(it.month, state.currentMonth, locale, planned = true) + ": " + notStarted }
     MonthChartFrame(
         months = state.chartMonths,
         selectedMonth = state.selectedMonth,
@@ -219,12 +222,17 @@ internal fun forecastRange(estimate: Estimate, money: MoneyFormatter): String? =
     if (estimate.low == estimate.high) null
     else stringResource(R.string.forecast_range, money.format(estimate.low), money.format(estimate.high))
 
-/** "November 2026", "November 2026 (so far)" for the month under way, "December 2026 (forecast)" after it. */
+/**
+ * "November 2026", "November 2026 (so far)" for the month under way, "December 2026 (forecast)"
+ * after it, or "February 2027 (planned)" for a [planned] one shown without a forecast (Q61).
+ */
 @Composable
-internal fun monthTitle(month: YearMonth, currentMonth: YearMonth, locale: Locale): String {
+internal fun monthTitle(month: YearMonth, currentMonth: YearMonth, locale: Locale, planned: Boolean = false): String {
     val name = month.displayName(locale)
     return when {
         month == currentMonth -> stringResource(R.string.history_so_far, name)
+        // Q61: a later month shown without a forecast has nothing forecast in it.
+        month > currentMonth && planned -> stringResource(R.string.history_month_planned, name)
         month > currentMonth -> stringResource(R.string.forecast_month, name)
         else -> name
     }

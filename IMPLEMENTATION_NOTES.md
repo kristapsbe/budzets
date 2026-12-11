@@ -1892,6 +1892,8 @@ from how a debug build runs its first frame, and a release build stays far below
   - **Q51 Guide line:** a dashed even-pace guide that rises with each boost.
   - **Q52 One-off boosts:** no jump. They change no budget figure (Q29), so the line rises only
     when the money is used for a boost, and its end always matches the Overview's "left".
+    *Amended on 2026-12-11 by Q60:* still no jump, but each one-off is marked on the day it was
+    added and named under the chart.
   - **Q53 Forecasts, if feasible:** on all three charts. That means the rest of the month on the
     burn-down, future months on the spending chart, and future months on the surplus/debt chart.
     (The user added the surplus/debt chart to the two options offered.)
@@ -2630,6 +2632,132 @@ from how a debug build runs its first frame, and a release build stays far below
   - The `MoveAndBoostViewModelTest` flake noted under "compileSdk 37.2" didn't appear in these
     three runs.
 - **Not verified:** a real phone, and TalkBack spoken aloud.
+
+## One-off boosts on the charts (2026-12-11)
+
+- **Reported:** a one-off boost the user added, and didn't use for a boost, showed on none of the
+  charts. They want additions to the surplus to show even when no budget is boosted.
+- **Why it didn't show:**
+  - Burn-down: by design (Q52), since a one-off changes no budget figure (Q29).
+  - Spending chart: its budget line counts boosts only (Q37).
+  - Surplus chart: a one-off for the month under way *was* in its bar, but only as part of the pale
+    "if closed now" bar, so nothing set it apart. Only the breakdown's words named it.
+  - A one-off for a later month showed on no chart until forecasts start (3 finished months), and
+    the running total left it out.
+- **Q60–Q61** (the recommended options):
+  - **Q60 Burn-down:** a marker on the day the one-off was added, a key and a line of words. The line
+    doesn't move and still ends at the Overview's "left". Amends Q52. Q29 is unchanged.
+    - The other options were raising the line like a boost (its end would no longer match the
+      Overview, and a later boost from the same money would raise it a second time) and making
+      one-offs part of the month's budget (a change to the money model).
+  - **Q61 Later months:** without a forecast, the charts run on to the last later month with a one-off
+    boost, at most `ForecastRules.HORIZON` (12) months ahead. Its surplus column holds its one-offs
+    and any boosts reserved for it, its spending column stays empty, and the running total counts
+    it.
+  - **Part of the approved plan:** in the surplus chart a month's one-offs are their own solid
+    segment, in their own colour, with a key.
+- **No ledger, database, backup or settings change.** The Overview, the widget and the spending
+  chart's budget line are unchanged.
+- **The marks:**
+  - **Colour:** `ChartColors.oneOff`, the palette's green `#008300` (slot 6, the same value in both
+    modes). Picked with the dataviz skill's validator (its Python version; there is no `node` here)
+    against `positive` and `negative`, on `#fcfcfb` and `#1a1a19`:
+    - Contrast is ≥ 3:1 on both surfaces. Normal-vision ΔE is ≥ 29 against both.
+    - Colour-blind ΔE against red is 7.2 (light) and 8.6 (dark). Light is in the 6–8 band, which the
+      skill allows with a second cue: the diamond's shape, the 2 dp gap, and the words.
+    - Aqua (`#1BAF7A`) was the plan's first pick but did worse: 6.9 / 6.5 against red, and 2.74:1 on
+      the light surface.
+  - **Burn-down:** a ringed diamond, 10 dp across, on the line at the start of the day it was
+    added, below any boost rise that day. A one-off then a boost on the same day therefore reads as
+    a diamond at the foot of the rise.
+    - A one-off added before the month began goes on day 1, and one dated after the last day shown
+      goes on that day, as for boosts. A removed one-off isn't shown, as a released boost isn't.
+    - Under the chart, on its own line: "One-off boosts +€200.00, in Unallocated surplus". TalkBack
+      gets the same. The "One-off boost" key shows only when the month has one.
+  - **Surplus chart:** the bar is split into the month's own part (closing plus boosts) and the
+    one-off part.
+    - Own part above zero: it is drawn as before, and the one-off segment sits on top after a 2 dp
+      gap. Only the end away from zero is rounded.
+    - Own part below zero (a month that took more than the one-off gave, or a later month with only
+      a boost): the own part goes down as before, and the one-off segment rises from zero.
+    - The one-off segment is always solid, closed month or not, forecast or not: the money is in the
+      surplus already.
+    - The scale reaches the one-off segment too.
+    - "Not closed yet" is keyed only when there is a lighter part to explain. A month whose result is
+      all one-off has none.
+  - **Forecast months** get the same segment on their hatched bar. `SurplusProjection.oneOffs` is
+    new, and their breakdown names the one-off part, since it is known, not forecast.
+- **Later months (Q61):**
+  - `SurplusHistory.later(ledger, after, through, start)` returns the months after `after` up to the
+    last one no later than `through` whose one-offs net above zero. It is empty otherwise.
+  - Each such month's result is its boosts plus its one-offs, or null with neither. Its total
+    continues from the month under way's.
+  - The ViewModel works them out only when there is no forecast. With one, the forecast months
+    already cover the horizon and count their one-offs (`SurplusForecast`).
+  - `Ready.later`, `selectedLater` and `aheadMonths` are new. `chartMonths` is the real months plus
+    `aheadMonths`. The screen opens with the month under way and up to 3 of them in view, as for
+    forecasts.
+  - They are titled "February 2027 (planned)", not "(forecast)": nothing in them is forecast.
+  - The burn-down section says "Hasn't started yet", as it does for a forecast month.
+  - The breakdown (`LaterBreakdown`) lists "Hasn't started yet", the one-off and boost parts with
+    the existing strings, and the surplus after the month.
+  - Both charts give each later month a TalkBack tab.
+  - The total line runs on through them, solid, since the amounts are known.
+  - A one-off more than 12 months ahead still shows nowhere until it comes into range.
+- **Code:**
+  - `BurnDownDay.oneOffAdded`, `BurnDown.oneOffsAdded`, `BurnDownCalculator.of(…, oneOffs)`.
+  - `drawRingedDiamond` and `diamondPath` are in `MonthChartFrame.kt`.
+  - `surplusBar` and `SurplusBar` in `SurplusChart.kt`. `laterParts` and `laterDescription` are
+    there too.
+  - `monthTitle(…, planned)`.
+  - Strings: `burn_down_one_offs`, `legend_one_off`, `history_month_planned`. Their Latvian
+    ("Vienreizēji papildinājumi: …, nesadalītajā pārpalikumā", "Vienreizējs papildinājums",
+    "… (plānots)") joins the translation awaiting the user's read.
+  - Baseline Profiles: the charts screen and these classes aren't profiled, so no edit.
+- **Verified:**
+  - 583 tests (13 new):
+    - `BurnDownTest` +3: the marker's day, before the month, after today and in Riga's zone. The
+      line and the end are unchanged. Other months are left out.
+    - `SurplusHistoryTest` +3 for `later`: up to the last one-off, a boost-only month in between, a
+      month with nothing, the total, and empty past `through` or once removed.
+    - `SpendingHistoryViewModelTest` +3:
+      - a one-off on the burn-down
+      - later months without a forecast, selectable and kept across a restart
+      - none with a forecast, whose month carries its one-off
+    - `SpendingHistoryContentTest` +4:
+      - the burn-down's words and key
+      - the surplus split and key
+      - no "Not closed yet" key for a month that is all one-off
+      - a later month's breakdown and both charts' tabs
+    - `SurplusForecastTest`: one assertion more.
+  - The full suite ran three times clean. Lint: 0 errors; its 2 warnings are the version notices.
+  - **Emulator** `Medium_Phone_API_37.0`, `-read-only`, debug build. Seed: a format 3 backup written
+    by a temporary Robolectric test with a moving clock (deleted afterwards), restored through
+    Downloads. Its contents:
+    - October and November closed (€800 budget, +€115 and +€120)
+    - in December, €320 spent by the 11th
+    - an unused €200 one-off on the 5th
+    - a €40 boost from Unallocated on the 8th
+    - a €150 one-off for February 2027
+    - no forecast (2 finished months)
+  - **What the emulator showed:**
+    - **Burn-down:** the diamond sits on the 5th and the line doesn't move. "One-off boosts +€200.00,
+      in Unallocated surplus" shows, the "One-off boost" key is next to "Boost added", and the line
+      ends at €520.00 left, the Overview's figure.
+    - **December's surplus bar:** a pale €480 part (closing €520 less the €40 boost) with a solid
+      green €200 segment above it. The breakdown reads "+€520.00 · −€40.00 · +€200.00", for €680.
+    - **Later months:** January and February 2027 follow as "(planned)". February is a green €150
+      bar and January has none. The total runs €235 → €915 → €915 → €1,065, which is the saved
+      surplus €545 plus €520 from closing December now. Tapping February shows its breakdown, and
+      the burn-down says "Hasn't started yet".
+    - Dark mode, Latvian and font scale 1.5: the diamond and the segment stay clear, and the Latvian
+      one-off line wraps to two lines without being cut off.
+    - **Second seed,** with July–November closed (forecast on): a €150 one-off for January is a
+      solid green segment on its hatched bar, under the whisker. No "(planned)" months are added.
+      January's breakdown lists "One-off boosts: +€150.00".
+  - **R8 release build** with a throwaway key, the first seed restored: the same burn-down, segment
+    and planned months, and nothing in the crash log.
+- **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets.
 
 ## Open questions
 

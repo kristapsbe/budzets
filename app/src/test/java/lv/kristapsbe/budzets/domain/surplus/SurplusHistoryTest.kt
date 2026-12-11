@@ -210,4 +210,49 @@ class SurplusHistoryTest {
     fun `no months, nothing to show`() {
         assertTrue(SurplusHistory.months(emptyList(), emptyList(), emptySet()).isEmpty())
     }
+
+    @Test
+    fun `later runs to the last month with a one-off, boosts in between counted (Q61)`() {
+        val june = ym("2026-06")
+        val ledger = listOf(
+            entry(LedgerEntryType.ONE_OFF_CREDIT, eur(200), target = june),
+            entry(LedgerEntryType.BOOST_RESERVE, eur(50), FOOD_POCKET, target = may),
+            // Before the month under way: not "later".
+            entry(LedgerEntryType.ONE_OFF_CREDIT, eur(70), target = march),
+        )
+        val later = SurplusHistory.later(ledger, after = april, through = ym("2027-04"), start = eur(300))
+
+        assertEquals(listOf(may, june), later.map { it.month })
+        assertEquals(eur(-50), later[0].result)
+        assertEquals(eur(-50), later[0].boosts)
+        assertEquals(eur(250), later[0].runningTotal)
+        assertEquals(eur(200), later[1].result)
+        assertEquals(eur(200), later[1].oneOffs)
+        assertEquals(eur(450), later[1].runningTotal)
+        assertTrue(later.none { it.isClosed })
+    }
+
+    @Test
+    fun `later gives a month in between with nothing for it no result`() {
+        val ledger = listOf(entry(LedgerEntryType.ONE_OFF_CREDIT, eur(100), target = ym("2026-06")))
+        val later = SurplusHistory.later(ledger, after = april, through = ym("2027-04"), start = eur(10))
+        assertEquals(listOf(may, ym("2026-06")), later.map { it.month })
+        assertNull(later[0].result)
+        assertEquals(eur(10), later[0].runningTotal)
+        assertEquals(eur(110), later[1].runningTotal)
+    }
+
+    @Test
+    fun `later is empty without a later one-off, past the last month, or once removed`() {
+        val boostOnly = listOf(entry(LedgerEntryType.BOOST_RESERVE, eur(50), FOOD_POCKET, target = may))
+        assertTrue(SurplusHistory.later(boostOnly, april, ym("2027-04"), eur(0)).isEmpty())
+
+        val tooFar = listOf(entry(LedgerEntryType.ONE_OFF_CREDIT, eur(100), target = ym("2027-05")))
+        assertTrue(SurplusHistory.later(tooFar, april, ym("2027-04"), eur(0)).isEmpty())
+
+        val credit = entry(LedgerEntryType.ONE_OFF_CREDIT, eur(100), target = may)
+        val removed = listOf(credit, entry(LedgerEntryType.ONE_OFF_REVERSAL, eur(100), target = may).copy(relatedEntryId = credit.id))
+        assertTrue(SurplusHistory.later(removed, april, ym("2027-04"), eur(0)).isEmpty())
+    }
 }
+

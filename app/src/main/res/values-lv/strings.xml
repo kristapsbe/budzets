@@ -389,6 +389,7 @@
     <string name="history_empty">Vēl nav reģistrētu izdevumu. Kad reģistrēsiet pirkumu, šeit būs redzami katra mēneša izdevumi.</string>
     <string name="error_loading_history">Neizdevās ielādēt izdevumus.</string>
     <string name="history_so_far">%1$s (līdz šim)</string>
+    <string name="history_month_planned">%1$s (plānots)</string>
     <string name="history_budget_key">Budžets</string>
     <string name="history_other_categories">Visas pārējās kategorijas</string>
     <string name="history_month_empty">Šajā mēnesī nekas nav iztērēts.</string>
@@ -412,11 +413,13 @@
     <string name="burn_down_started">Sākumā: %1$s</string>
     <string name="burn_down_started_after_debt">Sākumā: %1$s (pēc parāda %2$s)</string>
     <string name="burn_down_boosts">Papildinājumi: %1$s</string>
+    <string name="burn_down_one_offs">Vienreizēji papildinājumi: %1$s, nesadalītajā pārpalikumā</string>
     <string name="burn_down_guide">Tērējot vienmērīgi, līdz šodienai paliktu %1$s</string>
     <string name="burn_down_guide_over">Tērējot vienmērīgi, līdz šodienai būtu pārsniegts par %1$s</string>
     <string name="burn_down_legend_left">Atlikums</string>
     <string name="burn_down_legend_guide">Tempa orientieris</string>
     <string name="burn_down_legend_boost">Papildinājums</string>
+    <string name="legend_one_off">Vienreizējs papildinājums</string>
     <string name="burn_down_likely_left">Mēneša beigās, visticamāk, atliks %1$s</string>
     <string name="burn_down_likely_over">Mēneša beigās, visticamāk, būs pārsniegts par %1$s</string>
     <string name="burn_down_likely_range">Iespējamais atlikums: no %1$s līdz %2$s</string>

@@ -72,6 +72,7 @@ import lv.kristapsbe.budzets.domain.forecast.ForecastBasis
 import lv.kristapsbe.budzets.domain.forecast.ForecastRules
 import lv.kristapsbe.budzets.domain.forecast.ForecastStack
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
 import lv.kristapsbe.budzets.ui.components.ErrorState
 import lv.kristapsbe.budzets.ui.components.LoadingIndicator
 import lv.kristapsbe.budzets.ui.components.WarningText
@@ -137,7 +138,7 @@ private fun ReadyContent(state: SpendingHistoryUiState.Ready, actions: SpendingH
     val money = rememberMoneyFormatter(state.currency)
     val unit = unitMinor(state.currency.fractionDigits)
     val spendingScale = remember(state.months, state.forecast, unit) { spendingScale(state.months, unit, state.forecast) }
-    val surplusScale = remember(state.surplus, state.forecast, unit) { surplusScale(state.surplus, unit, state.forecast) }
+    val surplusScale = remember(state.surplus, state.later, state.forecast, unit) { surplusScale(state.surplus + state.later, unit, state.forecast) }
     val burnDownScale = remember(state.burnDown, unit) { state.burnDown?.let { burnDownScale(it, unit) } }
     val spendingTicks = spendingScale.ticks.map { money.formatWhole(Money(it)) }
     val surplusTicks = surplusScale.ticks.map { money.formatWhole(Money(it)) }
@@ -145,7 +146,7 @@ private fun ReadyContent(state: SpendingHistoryUiState.Ready, actions: SpendingH
     // Shared, so the month charts' months line up and scroll together, and every plot starts at the same x.
     val axisWidth = axisWidth(spendingTicks + surplusTicks + burnDownTicks)
     val scroll = rememberScrollState()
-    OpenOnCurrentMonth(scroll, ahead = state.forecast?.months?.size ?: 0)
+    OpenOnCurrentMonth(scroll, ahead = state.aheadMonths.size)
     val hasSpending = state.months.any { it.segments.isNotEmpty() }
     val inset = Modifier.padding(horizontal = 16.dp)
 
@@ -186,15 +187,16 @@ private fun ReadyContent(state: SpendingHistoryUiState.Ready, actions: SpendingH
         SurplusLegend(state, inset)
         state.selected?.let { MonthBreakdown(state, it, money, locale, actions.onToggleHighlight, inset) }
         state.selectedForecast?.let { ForecastBreakdown(state, it, money, locale, actions.onToggleHighlight, inset) }
+        state.selectedLater?.let { LaterBreakdown(state, it, money, locale, inset) }
     }
 }
 
-/** How many forecast months show to the right of the month under way when the screen opens. */
+/** How many forecast (or later, Q61) months show to the right of the month under way when the screen opens. */
 private const val FORECAST_MONTHS_IN_VIEW = 3
 
 /**
  * Scrolls the month charts once, when the screen first opens, so the month under way shows with
- * the next few forecast months beside it. Without a forecast that is the far end, as before. A
+ * the next few months after it beside it. With none after it that is the far end, as before. A
  * restored screen keeps where it was.
  */
 @Composable
@@ -244,7 +246,7 @@ private fun BurnDownSection(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ChartHeading(stringResource(R.string.burn_down_heading), Modifier)
             Text(
-                monthTitle(month, state.currentMonth, locale),
+                monthTitle(month, state.currentMonth, locale, planned = state.selectedLater != null),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -266,6 +268,7 @@ private fun BurnDownSection(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(burnDownStart(burnDown, money), style = MaterialTheme.typography.bodyMedium)
             burnDownBoosts(burnDown, money)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            burnDownOneOffs(burnDown, money)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             WarningText(burnDownLeft(burnDown, money), warning = burnDown.left.isNegative, style = MaterialTheme.typography.bodyLarge)
             burnDownGuide(burnDown, money)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -281,7 +284,7 @@ private fun BurnDownSection(
     }
 }
 
-/** What the burn-down's marks mean; the boost key only when the month has a boost to explain. */
+/** What the burn-down's marks mean; the boost and one-off keys only when the month has one to explain. */
 @Composable
 private fun BurnDownLegend(burnDown: BurnDown, modifier: Modifier) {
     val colors = chartColors
@@ -298,6 +301,11 @@ private fun BurnDownLegend(burnDown: BurnDown, modifier: Modifier) {
                     drawLine(colors.positive, Offset(x, size.height), Offset(x, dot), strokeWidth = 3.dp.toPx())
                     drawCircle(colors.positive, radius = dot, center = Offset(x, dot))
                 }
+            }
+        }
+        if (burnDown.oneOffsAdded.isPositive) {
+            LegendKey(stringResource(R.string.legend_one_off)) {
+                Canvas(Modifier.size(12.dp)) { drawPath(diamondPath(center, 5.dp.toPx()), colors.oneOff) }
             }
         }
         if (burnDown.projection != null) {
@@ -322,7 +330,9 @@ private fun SurplusLegend(state: SpendingHistoryUiState.Ready, modifier: Modifie
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LegendKey(stringResource(R.string.history_legend_added)) { Swatch(colors.positive) }
         LegendKey(stringResource(R.string.history_legend_taken)) { Swatch(colors.negative) }
-        if (state.surplus.any { it.result != null && !it.isClosed }) {
+        // Lighter bars are the parts months gave or took themselves; a one-off part is always solid (Q60).
+        val shown = state.surplus + state.later
+        if (shown.any { month -> month.result?.let { !month.isClosed && it != month.oneOffs } == true }) {
             LegendKey(stringResource(R.string.history_legend_not_closed)) {
                 Box(
                     Modifier
@@ -331,6 +341,9 @@ private fun SurplusLegend(state: SpendingHistoryUiState.Ready, modifier: Modifie
                         .border(1.dp, colors.positive, RoundedCornerShape(3.dp)),
                 )
             }
+        }
+        if (shown.any { it.oneOffs.isPositive } || state.forecast?.surplus.orEmpty().any { it.oneOffs.isPositive }) {
+            LegendKey(stringResource(R.string.legend_one_off)) { Swatch(colors.oneOff) }
         }
         LegendKey(stringResource(R.string.history_legend_total)) { LineKey(lineColor, dotAt = 0.5f) }
         val forecast = state.forecast ?: return@FlowRow
@@ -523,6 +536,8 @@ private fun ForecastBreakdown(
         forecastRange(stack.total, money)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         state.selectedProjection?.let { projection ->
             WarningText(projectionSentence(projection, money), warning = projection.result?.expected?.isNegative == true, style = MaterialTheme.typography.bodyMedium)
+            // Known, not forecast (Q60), so named apart.
+            if (!projection.oneOffs.isZero) SurplusPart(stringResource(R.string.history_surplus_part_one_offs, signed(projection.oneOffs, money)))
             Text(
                 stringResource(R.string.forecast_surplus_after, money.format(projection.runningTotal)),
                 style = MaterialTheme.typography.bodyMedium,
@@ -549,6 +564,28 @@ private fun ForecastBreakdown(
                 }
             }
         }
+    }
+}
+
+/**
+ * A later month shown without a forecast (Q61): it hasn't started, so only what is in the surplus
+ * for it already, its one-off boosts and boosts, and the surplus after it.
+ */
+@Composable
+private fun LaterBreakdown(state: SpendingHistoryUiState.Ready, month: MonthSurplus, money: MoneyFormatter, locale: Locale, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            monthTitle(month.month, state.currentMonth, locale, planned = true),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(stringResource(R.string.burn_down_not_started), style = MaterialTheme.typography.bodyLarge)
+        laterParts(month, money).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Text(
+            stringResource(R.string.history_surplus_after, money.format(month.runningTotal)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

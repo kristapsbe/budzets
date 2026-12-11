@@ -193,6 +193,66 @@ class SpendingHistoryViewModelTest : ViewModelTest() {
     }
 
     @Test
+    fun `a one-off boost is marked on the burn-down, and the line stays where it was (Q60)`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        expenses.add(eur(15), food.id, LocalDate.of(2026, 4, 5))
+        val vm = viewModel()
+        vm.awaitReady { it.burnDown != null }
+
+        // The clock's today is the 15th, so that's the day it is marked.
+        surplus.addOneOff(ym("2026-04"), eur(200)).ok()
+        val burnDown = vm.awaitReady { it.burnDown?.oneOffsAdded == eur(200) }.burnDown!!
+        assertEquals(eur(200), burnDown.days[14].oneOffAdded)
+        assertEquals(eur(500), burnDown.start)
+        assertEquals(eur(485), burnDown.left)
+        assertEquals(Money.ZERO, burnDown.boostsAdded)
+    }
+
+    @Test
+    fun `without a forecast, a later month's one-off brings the months up to it into the charts (Q61)`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        expenses.add(eur(100), food.id, LocalDate.of(2026, 4, 3))
+        val handle = SavedStateHandle()
+        val vm = viewModel(handle)
+        assertTrue(vm.awaitReady().later.isEmpty())
+
+        surplus.addOneOff(ym("2026-06"), eur(200)).ok()
+        val state = vm.awaitReady { it.later.isNotEmpty() }
+        assertNull(state.forecast)
+        assertEquals(listOf(ym("2026-05"), ym("2026-06")), state.later.map { it.month })
+        assertEquals(listOf(ym("2026-04"), ym("2026-05"), ym("2026-06")), state.chartMonths)
+        // The month under way stays the last real one, and the selection.
+        assertEquals(ym("2026-04"), state.months.last().month)
+        assertEquals(ym("2026-04"), state.selectedMonth)
+        val april = state.surplus.last()
+        assertNull(state.later[0].result)
+        assertEquals(eur(200), state.later[1].oneOffs)
+        assertEquals(april.runningTotal + eur(200), state.later[1].runningTotal)
+
+        vm.selectMonth(ym("2026-06"))
+        val june = vm.awaitReady { it.selectedMonth == ym("2026-06") }
+        assertEquals(ym("2026-06"), june.selectedLater!!.month)
+        assertNull(june.selected)
+        assertNull(june.burnDown)
+        assertEquals(ym("2026-06"), viewModel(handle).awaitReady { it.later.isNotEmpty() }.selectedMonth)
+    }
+
+    @Test
+    fun `with a forecast there are no later months, and its months carry their one-offs`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        listOf(1, 2, 3).forEach { expenses.add(eur(100), food.id, LocalDate.of(2026, it, 3)) }
+        surplus.addOneOff(ym("2026-06"), eur(200)).ok()
+
+        val state = viewModel().awaitReady { it.forecast != null }
+        assertTrue(state.later.isEmpty())
+        assertEquals(eur(200), state.forecast!!.surplus.single { it.month == ym("2026-06") }.oneOffs)
+        assertEquals(12, state.aheadMonths.size)
+    }
+
+    @Test
     fun `a month without a budget has no burn-down`() = runTest {
         val food = categories.create("Food")
         expenses.add(eur(10), food.id, LocalDate.of(2026, 4, 3))

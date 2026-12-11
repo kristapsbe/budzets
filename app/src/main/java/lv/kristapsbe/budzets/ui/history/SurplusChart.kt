@@ -16,6 +16,7 @@ import lv.kristapsbe.budzets.R
 import lv.kristapsbe.budzets.domain.forecast.SurplusProjection
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
+import lv.kristapsbe.budzets.ui.surplus.signed
 import lv.kristapsbe.budzets.ui.theme.chartColors
 import lv.kristapsbe.budzets.util.MoneyFormatter
 import java.time.YearMonth
@@ -24,13 +25,47 @@ import java.util.Locale
 private val SurplusPlotHeight = 180.dp
 /** A month not closed yet: a light fill inside an outline of the full colour. */
 private const val NOT_CLOSED_ALPHA = 0.35f
+/** Between a month's own part and its one-off part, as between the spending chart's segments. */
+private val PartGap = 2.dp
 
-/** The surplus chart's scale: around zero, reaching every month's result and running total, forecast ones and their ranges included. */
+/**
+ * The surplus chart's scale: around zero, reaching every month's result and running total, forecast
+ * ones and their ranges included. A one-off part above zero is reached too, for a month whose own
+ * part is below it (Q60).
+ */
 internal fun surplusScale(months: List<MonthSurplus>, unitMinor: Long, forecast: ChartForecast? = null): ChartScale {
-    val values = months.flatMap { listOfNotNull(it.result?.minor, it.runningTotal.minor) } +
-        forecast?.surplus.orEmpty().flatMap { listOfNotNull(it.result?.low?.minor, it.result?.high?.minor, it.runningTotal.minor) } +
+    val values = months.flatMap { listOfNotNull(it.result?.minor, it.runningTotal.minor, it.oneOffs.minor) } +
+        forecast?.surplus.orEmpty().flatMap { listOfNotNull(it.result?.low?.minor, it.result?.high?.minor, it.runningTotal.minor, it.oneOffs.minor) } +
         listOfNotNull(forecast?.monthEnd?.result?.low?.minor, forecast?.monthEnd?.result?.high?.minor, forecast?.monthEnd?.runningTotal?.minor)
     return ChartScale.around(minOf(0L, values.minOrNull() ?: 0L), maxOf(0L, values.maxOrNull() ?: 0L), unitMinor)
+}
+
+/**
+ * A month's bar in two parts (Q60): [own], what the month itself gave or took (its closing and its
+ * boosts), and [oneOff], what one-off boosts added. [ownPositive] says which way [own] goes.
+ */
+private class SurplusBar(val own: Path?, val ownPositive: Boolean, val oneOff: Path?)
+
+/**
+ * Month [index]'s bar for [result], with the part from [oneOffs] as a segment of its own: above the
+ * own part, after a gap, when that is above zero; otherwise up from zero, the own part below it.
+ * Only the end away from zero is rounded. Null when there is nothing to draw.
+ */
+private fun PlotGeometry.surplusBar(index: Int, result: Long, oneOffs: Long): SurplusBar? {
+    if (oneOffs <= 0) return if (result == 0L) null else SurplusBar(barFromZero(index, result), result > 0, null)
+    val own = result - oneOffs
+    return when {
+        own > 0 -> {
+            val zero = y(0)
+            val half = PartGap.toPx() / 2
+            // Each part keeps at least a hairline, however small.
+            val split = minOf(y(own), zero - hairline - half)
+            val top = minOf(y(result), split - half - hairline)
+            SurplusBar(barPath(index, split + half, zero), ownPositive = true, oneOff = barPath(index, top, split - half, roundTop = true))
+        }
+        own == 0L -> SurplusBar(null, ownPositive = true, oneOff = barFromZero(index, oneOffs))
+        else -> SurplusBar(barFromZero(index, own), ownPositive = false, oneOff = barFromZero(index, oneOffs))
+    }
 }
 
 /**
@@ -41,7 +76,11 @@ internal fun surplusScale(months: List<MonthSurplus>, unitMinor: Long, forecast:
  *
  * With a forecast, a tick on the month under way marks where it will likely end (Q55), the coming
  * months are hatched with a whisker for their likely range, and the total runs on from the tick as
- * a dotted line.
+ * a dotted line. Without one, the coming months up to the last one-off boost follow (Q61), and the
+ * total runs on through them.
+ *
+ * A month's one-off boosts are a solid segment of their own in [ChartColors.oneOff] (Q60): the
+ * money is in the surplus already, closed month or not, forecast or not.
  */
 @Composable
 internal fun SurplusChart(
@@ -60,7 +99,8 @@ internal fun SurplusChart(
     val ringColor = MaterialTheme.colorScheme.surface
     val forecast = state.forecast
     val descriptions = state.surplus.map { surplusDescription(it, state, money, locale) } +
-        forecast?.surplus.orEmpty().map { projectionDescription(it, state.currentMonth, money, locale) }
+        forecast?.surplus.orEmpty().map { projectionDescription(it, state.currentMonth, money, locale) } +
+        state.later.map { laterDescription(it, state.currentMonth, money, locale) }
     MonthChartFrame(
         months = state.chartMonths,
         selectedMonth = state.selectedMonth,
@@ -74,24 +114,27 @@ internal fun SurplusChart(
         locale = locale,
         modifier = modifier,
     ) { g ->
-        class Bar(val path: Path, val positive: Boolean, val closed: Boolean)
-        val bars = state.surplus.mapIndexedNotNull { i, month ->
-            val result = month.result?.takeUnless { it.isZero } ?: return@mapIndexedNotNull null
-            Bar(g.barFromZero(i, result.minor), result.isPositive, month.isClosed)
+        // The real months, then the later ones (Q61); with a forecast there are no later ones.
+        val shown = state.surplus + state.later
+        class Bar(val parts: SurplusBar, val closed: Boolean)
+        val bars = shown.mapIndexedNotNull { i, month ->
+            val result = month.result ?: return@mapIndexedNotNull null
+            g.surplusBar(i, result.minor, month.oneOffs.minor)?.let { Bar(it, month.isClosed) }
         }
-        val points = state.surplus.mapIndexed { i, month -> Offset(g.center(i), g.y(month.runningTotal.minor)) }
+        val points = shown.mapIndexed { i, month -> Offset(g.center(i), g.y(month.runningTotal.minor)) }
         val line = polyline(points)
         val outline = Stroke(width = g.hairline)
         val lineStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         // The forecast: hatched bars after the real months, the tick on the month under way, and a
         // dotted total from the tick on.
-        class Projected(val path: Path, val positive: Boolean, val x: Float, val low: Float, val high: Float)
+        class Projected(val parts: SurplusBar, val x: Float, val low: Float, val high: Float)
         val offset = state.surplus.size
         val projected = forecast?.surplus.orEmpty().mapIndexedNotNull { j, month ->
-            val result = month.result?.takeUnless { it.expected.isZero } ?: return@mapIndexedNotNull null
+            val result = month.result ?: return@mapIndexedNotNull null
             val i = offset + j
-            Projected(g.barFromZero(i, result.expected.minor), result.expected.isPositive, g.center(i), g.y(result.low.minor), g.y(result.high.minor))
+            val parts = g.surplusBar(i, result.expected.minor, month.oneOffs.minor) ?: return@mapIndexedNotNull null
+            Projected(parts, g.center(i), g.y(result.low.minor), g.y(result.high.minor))
         }
         val currentIndex = state.surplus.indexOfFirst { it.month == state.currentMonth }
         val monthEnd = forecast?.monthEnd?.takeIf { currentIndex >= 0 }
@@ -108,16 +151,20 @@ internal fun SurplusChart(
 
         onDrawBehind {
             bars.forEach { bar ->
-                val color = if (bar.positive) colors.positive else colors.negative
-                if (bar.closed) {
-                    drawPath(bar.path, color)
-                } else {
-                    drawPath(bar.path, color, alpha = NOT_CLOSED_ALPHA)
-                    drawPath(bar.path, color, style = outline)
+                bar.parts.own?.let { own ->
+                    val color = if (bar.parts.ownPositive) colors.positive else colors.negative
+                    if (bar.closed) {
+                        drawPath(own, color)
+                    } else {
+                        drawPath(own, color, alpha = NOT_CLOSED_ALPHA)
+                        drawPath(own, color, style = outline)
+                    }
                 }
+                bar.parts.oneOff?.let { drawPath(it, colors.oneOff) }
             }
             projected.forEach { bar ->
-                drawHatched(bar.path, if (bar.positive) colors.positive else colors.negative)
+                bar.parts.own?.let { drawHatched(it, if (bar.parts.ownPositive) colors.positive else colors.negative) }
+                bar.parts.oneOff?.let { drawPath(it, colors.oneOff) }
                 drawWhisker(bar.x, bar.low, bar.high, lineColor)
             }
             monthEnd?.let { end ->
@@ -179,6 +226,25 @@ internal fun projectionSentence(month: SurplusProjection, money: MoneyFormatter)
         else -> stringResource(R.string.forecast_surplus_would_add, money.format(result))
     }
 }
+
+/**
+ * A later month without a forecast (Q61) in words: "One-off boosts: +€200.00", and "Boosts from the
+ * surplus: −€50.00" when it has some; "Nothing added or taken" with neither.
+ */
+@Composable
+internal fun laterParts(month: MonthSurplus, money: MoneyFormatter): List<String> {
+    val parts = listOfNotNull(
+        if (!month.oneOffs.isZero) stringResource(R.string.history_surplus_part_one_offs, signed(month.oneOffs, money)) else null,
+        if (!month.boosts.isZero) stringResource(R.string.history_surplus_part_boosts, signed(month.boosts, money)) else null,
+    )
+    return parts.ifEmpty { listOf(stringResource(R.string.history_surplus_zero)) }
+}
+
+/** "February 2027 (planned): Hasn't started yet. One-off boosts: +€200.00. Surplus after this month: €900.00" */
+@Composable
+internal fun laterDescription(month: MonthSurplus, currentMonth: YearMonth, money: MoneyFormatter, locale: Locale): String =
+    (listOf(stringResource(R.string.burn_down_not_started)) + laterParts(month, money) + stringResource(R.string.history_surplus_after, money.format(month.runningTotal)))
+        .joinToString(". ", prefix = monthTitle(month.month, currentMonth, locale, planned = true) + ": ")
 
 /** "December 2026 (forecast): Would likely add €50.00 to the surplus. Likely surplus after this month: €400.00" */
 @Composable

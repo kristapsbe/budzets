@@ -10,6 +10,8 @@ import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.surplus.Boost
 import lv.kristapsbe.budzets.domain.surplus.BoostStatus
+import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
+import lv.kristapsbe.budzets.domain.surplus.LedgerEntryType
 import lv.kristapsbe.budzets.domain.ym
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,12 +51,17 @@ class BurnDownTest {
         BoostId("b${++ids}"), month, FOOD, SurplusPocket.Unallocated, amount, status, LedgerEntryId("e$ids"), Instant.parse(createdAt),
     )
 
+    private fun oneOff(amount: Money, createdAt: String, month: YearMonth = april) = LedgerEntry(
+        LedgerEntryId("o${++ids}"), LedgerEntryType.ONE_OFF_CREDIT, SurplusPocket.Unallocated, amount, Instant.parse(createdAt), targetMonth = month,
+    )
+
     private fun of(
         summary: MonthSummary,
         boosts: List<Boost> = emptyList(),
         daily: Map<LocalDate, Money> = emptyMap(),
         on: LocalDate = today,
-    ) = BurnDownCalculator.of(summary, boosts, daily, on, zone)
+        oneOffs: List<LedgerEntry> = emptyList(),
+    ) = BurnDownCalculator.of(summary, boosts, daily, on, zone, oneOffs)
 
     @Test
     fun `without boosts it starts at the budget and falls with each day's spending, to today`() {
@@ -218,5 +225,47 @@ class BurnDownTest {
         assertNull(of(summary(overall = null).copy(categories = emptyMap())))
         // A budget made of category amounts alone (derived overall) counts.
         assertNotNull(of(MonthSummary(april, eur(10), true, mapOf(FOOD to CategorySummary(FOOD, eur(10), Money.ZERO, Money.ZERO)))))
+    }
+
+    @Test
+    fun `a one-off boost is marked on the day it was added and doesn't move the line (Q60)`() {
+        val daily = mapOf(day(3) to eur(100))
+        val plain = of(summary(spent = eur(100)), daily = daily)!!
+        val withOneOff = of(summary(spent = eur(100)), daily = daily, oneOffs = listOf(oneOff(eur(200), "2026-04-05T09:00:00Z")))!!
+
+        assertEquals(eur(200), withOneOff.days[4].oneOffAdded) // the 5th
+        assertEquals(eur(200), withOneOff.oneOffsAdded)
+        assertEquals(plain.days.map { it.left }, withOneOff.days.map { it.left })
+        assertEquals(plain.days.map { it.available }, withOneOff.days.map { it.available })
+        assertEquals(plain.start, withOneOff.start)
+        // Still the Overview's "left".
+        assertEquals(eur(900), withOneOff.left)
+        assertEquals(Money.ZERO, withOneOff.boostsAdded)
+    }
+
+    @Test
+    fun `a one-off added before the month is on day 1, one dated after today on today`() {
+        val oneOffs = listOf(
+            oneOff(eur(30), "2026-03-20T09:00:00Z"),
+            oneOff(eur(20), "2026-04-20T09:00:00Z"), // after a clock change
+            // Late on the 9th in UTC is already the 10th in Riga.
+            oneOff(eur(10), "2026-04-09T22:30:00Z"),
+        )
+        val burnDown = of(summary(), oneOffs = oneOffs)!!
+
+        assertEquals(eur(30), burnDown.days[0].oneOffAdded)
+        assertEquals(eur(10), burnDown.days[9].oneOffAdded)
+        assertEquals(eur(20), burnDown.days[14].oneOffAdded)
+        assertEquals(eur(60), burnDown.oneOffsAdded)
+        assertEquals(eur(1000), burnDown.start)
+    }
+
+    @Test
+    fun `another month's one-off isn't marked, and a month after today's has nowhere to mark one`() {
+        val burnDown = of(summary(), oneOffs = listOf(oneOff(eur(50), "2026-04-05T09:00:00Z", month = ym("2026-05"))))!!
+        assertEquals(Money.ZERO, burnDown.oneOffsAdded)
+
+        val may = of(summary(month = ym("2026-05")), oneOffs = listOf(oneOff(eur(50), "2026-04-05T09:00:00Z", month = ym("2026-05"))))!!
+        assertEquals(Money.ZERO, may.oneOffsAdded)
     }
 }

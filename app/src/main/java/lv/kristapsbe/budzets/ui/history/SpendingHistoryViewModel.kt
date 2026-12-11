@@ -113,21 +113,31 @@ sealed interface SpendingHistoryUiState {
         val forecast: ChartForecast? = null,
         /** Finished months with spending so far, for saying when forecasts start. */
         val finishedMonths: Int = 0,
+        /**
+         * Without a [forecast], the months after [currentMonth] up to the last one with a one-off
+         * boost added for it (Q61), as the surplus sees them; otherwise empty.
+         */
+        val later: List<MonthSurplus> = emptyList(),
     ) : SpendingHistoryUiState {
         val selected: MonthStack? get() = months.firstOrNull { it.month == selectedMonth }
         val selectedSurplus: MonthSurplus? get() = surplus.firstOrNull { it.month == selectedMonth }
         val selectedForecast: ForecastStack? get() = forecast?.stacks?.firstOrNull { it.month == selectedMonth }
         val selectedProjection: SurplusProjection? get() = forecast?.surplus?.firstOrNull { it.month == selectedMonth }
+        val selectedLater: MonthSurplus? get() = later.firstOrNull { it.month == selectedMonth }
 
-        /** The real months, then the forecast ones: what the month charts lay out. */
-        val chartMonths: List<YearMonth> get() = months.map { it.month } + forecast?.months.orEmpty()
+        /** The months after [currentMonth] in the charts: the forecast ones, or else [later]. */
+        val aheadMonths: List<YearMonth> get() = forecast?.months ?: later.map { it.month }
+
+        /** The real months, then the forecast or [later] ones: what the month charts lay out. */
+        val chartMonths: List<YearMonth> get() = months.map { it.month } + aheadMonths
         fun seriesFor(id: CategoryId?): ChartSeries? = series.firstOrNull { it.id == id }
     }
 }
 
 /**
- * Spending (Q35–Q38) and surplus (Q39–Q42) by month, the selected month's burn-down (Q50–Q52) and
- * the forecasts for the coming months (Q54–Q56), for the charts.
+ * Spending (Q35–Q38) and surplus (Q39–Q42) by month, the selected month's burn-down (Q50–Q52, its
+ * one-off boosts marked, Q60) and the forecasts for the coming months (Q54–Q56), or without them
+ * the coming months up to the last one-off boost (Q61), for the charts.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpendingHistoryViewModel(
@@ -154,6 +164,7 @@ class SpendingHistoryViewModel(
         val burnDowns: Map<YearMonth, BurnDown?>,
         val forecast: ChartForecast?,
         val finishedMonths: Int,
+        val later: List<MonthSurplus>,
     )
 
     private val chart: Flow<Result<Chart>> = reload.flatMapLatest {
@@ -188,6 +199,7 @@ class SpendingHistoryViewModel(
             val today = LocalDate.now(clock)
             val dailyByMonth = daily.entries.groupBy({ YearMonth.from(it.key) }, { it.key to it.value })
             val boostsByMonth = boosts.groupBy { it.targetMonth }
+            val oneOffsByMonth = SurplusLedger.activeOneOffs(ledger).groupBy { it.targetMonth }
             val surplusMonths = SurplusHistory.months(summaries, ledger, closed)
 
             // Q54–Q56: from each finished month's spending per category.
@@ -210,14 +222,24 @@ class SpendingHistoryViewModel(
             val burnDowns = summaries.associate { summary ->
                 val month = summary.month
                 val carried = MonthSummaryCalculator.withDebt(summary, balances, YearMonth.from(today), closed)
-                val burnDown = BurnDownCalculator.of(carried, boostsByMonth[month].orEmpty(), dailyByMonth[month].orEmpty().toMap(), today, clock.zone)
+                val burnDown = BurnDownCalculator.of(
+                    carried, boostsByMonth[month].orEmpty(), dailyByMonth[month].orEmpty().toMap(), today, clock.zone,
+                    oneOffs = oneOffsByMonth[month].orEmpty(),
+                )
                 val end = forecast?.monthEnd
                 month to if (burnDown != null && end != null) burnDown.withProjection(end) else burnDown
             }
+            // Q61: with no forecast to show them, the coming months up to the last one-off boost.
+            val later = if (chartForecast != null) emptyList() else SurplusHistory.later(
+                ledger,
+                after = currentMonth,
+                through = currentMonth.plusMonths(ForecastRules.HORIZON.toLong()),
+                start = surplusMonths.lastOrNull()?.runningTotal ?: Money.ZERO,
+            )
             Result.success(
                 Chart(
                     currency, stacks.months, series, surplusMonths, burnDowns, chartForecast,
-                    SpendingForecaster.finishedMonths(history, currentMonth),
+                    SpendingForecaster.finishedMonths(history, currentMonth), later,
                 ),
             )
         }
@@ -234,7 +256,7 @@ class SpendingHistoryViewModel(
         ) { result, month, highlight ->
             result.fold(
                 onSuccess = { chart ->
-                    val months = chart.months.map { it.month } + chart.forecast?.months.orEmpty()
+                    val months = chart.months.map { it.month } + (chart.forecast?.months ?: chart.later.map { it.month })
                     val chosen = month?.let(YearMonth::parse)?.takeIf { it in months }
                     val selected = chosen ?: chart.months.lastOrNull()?.month
                     SpendingHistoryUiState.Ready(
@@ -248,6 +270,7 @@ class SpendingHistoryViewModel(
                         burnDown = chart.burnDowns[selected],
                         forecast = chart.forecast,
                         finishedMonths = chart.finishedMonths,
+                        later = chart.later,
                     )
                 },
                 onFailure = { SpendingHistoryUiState.Error(it.message) },

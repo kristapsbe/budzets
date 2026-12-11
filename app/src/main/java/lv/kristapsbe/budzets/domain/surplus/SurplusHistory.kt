@@ -81,6 +81,30 @@ object SurplusHistory {
         }
     }
 
+    /**
+     * The months after [after], up to the last one no later than [through] with a one-off boost
+     * added for it (Q61), for the charts when there is no forecast to show them. Without such a
+     * month the list is empty.
+     *
+     * Nothing is spent in them yet and they can't be closed, so a month's result is only what is
+     * already in the surplus for it: its one-off boosts and its boosts (null with neither). The
+     * running total continues from [start], the month under way's.
+     */
+    fun later(ledger: List<LedgerEntry>, after: YearMonth, through: YearMonth, start: Money): List<MonthSurplus> {
+        val boosts = ledger.filter { it.type in boostTypes }.netBy { it.targetMonth }
+        val oneOffs = ledger.filter { it.type in oneOffTypes }.netBy { it.targetMonth }
+        val last = oneOffs.filter { (month, net) -> month > after && month <= through && net.isPositive }.keys.maxOrNull()
+            ?: return emptyList()
+        var total = start
+        return generateSequence(after.plusMonths(1)) { it.plusMonths(1) }.takeWhile { it <= last }.map { month ->
+            val boost = boosts[month] ?: Money.ZERO
+            val oneOff = oneOffs[month] ?: Money.ZERO
+            val result = if (month in boosts || month in oneOffs) boost + oneOff else null
+            total += result ?: Money.ZERO
+            MonthSurplus(month, result, isClosed = false, runningTotal = total, boosts = boost, oneOffs = oneOff)
+        }.toList()
+    }
+
     private fun List<LedgerEntry>.netBy(month: (LedgerEntry) -> YearMonth?): Map<YearMonth, Money> =
         mapNotNull { entry -> month(entry)?.let { it to entry.signedAmount } }
             .groupBy({ it.first }, { it.second })
