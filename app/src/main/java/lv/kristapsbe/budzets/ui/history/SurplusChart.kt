@@ -5,9 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -23,19 +25,22 @@ import java.time.YearMonth
 import java.util.Locale
 
 private val SurplusPlotHeight = 180.dp
-/** A month not closed yet: a light fill inside an outline of the full colour. */
+/** A month not closed yet, one-off part included (Q62): a light fill inside an outline of the full colour. */
 private const val NOT_CLOSED_ALPHA = 0.35f
 /** Between a month's own part and its one-off part, as between the spending chart's segments. */
 private val PartGap = 2.dp
 
 /**
  * The surplus chart's scale: around zero, reaching every month's result and running total, forecast
- * ones and their ranges included. A one-off part above zero is reached too, for a month whose own
- * part is below it (Q60).
+ * ones and their ranges included. Both parts of a split bar are reached too (Q60, Q62): the one-off
+ * part above zero and, for a month whose own part is below zero, that part's end (result less
+ * one-offs), which can lie well below the result.
  */
 internal fun surplusScale(months: List<MonthSurplus>, unitMinor: Long, forecast: ChartForecast? = null): ChartScale {
-    val values = months.flatMap { listOfNotNull(it.result?.minor, it.runningTotal.minor, it.oneOffs.minor) } +
-        forecast?.surplus.orEmpty().flatMap { listOfNotNull(it.result?.low?.minor, it.result?.high?.minor, it.runningTotal.minor, it.oneOffs.minor) } +
+    val values = months.flatMap { listOfNotNull(it.result?.minor, it.result?.minus(it.oneOffs)?.minor, it.runningTotal.minor, it.oneOffs.minor) } +
+        forecast?.surplus.orEmpty().flatMap {
+            listOfNotNull(it.result?.low?.minor, it.result?.high?.minor, it.result?.expected?.minus(it.oneOffs)?.minor, it.runningTotal.minor, it.oneOffs.minor)
+        } +
         listOfNotNull(forecast?.monthEnd?.result?.low?.minor, forecast?.monthEnd?.result?.high?.minor, forecast?.monthEnd?.runningTotal?.minor)
     return ChartScale.around(minOf(0L, values.minOrNull() ?: 0L), maxOf(0L, values.maxOrNull() ?: 0L), unitMinor)
 }
@@ -79,8 +84,9 @@ private fun PlotGeometry.surplusBar(index: Int, result: Long, oneOffs: Long): Su
  * a dotted line. Without one, the coming months up to the last one-off boost follow (Q61), and the
  * total runs on through them.
  *
- * A month's one-off boosts are a solid segment of their own in [ChartColors.oneOff] (Q60): the
- * money is in the surplus already, closed month or not, forecast or not.
+ * A month's one-off boosts are a segment of their own in [ChartColors.oneOff] (Q60). Like the rest
+ * of the bar it is solid once the month is closed and light with an outline until then (Q62),
+ * forecast months included, where it isn't hatched: the amount is known.
  */
 @Composable
 internal fun SurplusChart(
@@ -149,22 +155,25 @@ internal fun SurplusChart(
         val tickHalf = g.bar / 2 + 4.dp.toPx()
         val tick = 3.dp.toPx()
 
+        // Solid once the month is closed; until then a light fill inside an outline (Q62).
+        fun DrawScope.drawPart(path: Path, color: Color, closed: Boolean) {
+            if (closed) {
+                drawPath(path, color)
+            } else {
+                drawPath(path, color, alpha = NOT_CLOSED_ALPHA)
+                drawPath(path, color, style = outline)
+            }
+        }
+
         onDrawBehind {
             bars.forEach { bar ->
-                bar.parts.own?.let { own ->
-                    val color = if (bar.parts.ownPositive) colors.positive else colors.negative
-                    if (bar.closed) {
-                        drawPath(own, color)
-                    } else {
-                        drawPath(own, color, alpha = NOT_CLOSED_ALPHA)
-                        drawPath(own, color, style = outline)
-                    }
-                }
-                bar.parts.oneOff?.let { drawPath(it, colors.oneOff) }
+                bar.parts.own?.let { drawPart(it, if (bar.parts.ownPositive) colors.positive else colors.negative, bar.closed) }
+                bar.parts.oneOff?.let { drawPart(it, colors.oneOff, bar.closed) }
             }
             projected.forEach { bar ->
                 bar.parts.own?.let { drawHatched(it, if (bar.parts.ownPositive) colors.positive else colors.negative) }
-                bar.parts.oneOff?.let { drawPath(it, colors.oneOff) }
+                // Known, not forecast, so not hatched; but the month isn't closed.
+                bar.parts.oneOff?.let { drawPart(it, colors.oneOff, closed = false) }
                 drawWhisker(bar.x, bar.low, bar.high, lineColor)
             }
             monthEnd?.let { end ->

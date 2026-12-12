@@ -3,7 +3,11 @@ package lv.kristapsbe.budzets.ui.history
 import lv.kristapsbe.budzets.domain.calculation.BurnDown
 import lv.kristapsbe.budzets.domain.calculation.BurnDownDay
 import lv.kristapsbe.budzets.domain.eur
+import lv.kristapsbe.budzets.domain.forecast.Estimate
+import lv.kristapsbe.budzets.domain.forecast.ForecastBasis
+import lv.kristapsbe.budzets.domain.forecast.SurplusProjection
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
 import lv.kristapsbe.budzets.domain.ym
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -64,6 +68,24 @@ class ChartScaleTest {
         val days = (1..5).map { BurnDownDay(it, eur(700), Money.ZERO, Money.ZERO, eur(700)) }
         val scale = burnDownScale(BurnDown(ym("2026-04"), eur(700), eur(300), days), 100)
         assertTrue("$scale", scale.bottom <= -30_000 && scale.top >= 70_000)
+    }
+
+    @Test
+    fun `the surplus scale reaches a split bar's own part below zero (Q62)`() {
+        // A €500 one-off, €400 of it spent through a boost: +€100 in all, drawn as +€500 and −€400.
+        val month = MonthSurplus(ym("2026-04"), eur(100), isClosed = false, runningTotal = eur(100), boosts = eur(-400), oneOffs = eur(500))
+        val scale = surplusScale(listOf(month), 100)
+        assertTrue("$scale", scale.bottom <= -40_000 && scale.top >= 50_000)
+    }
+
+    @Test
+    fun `the surplus scale reaches a forecast month's own part below zero`() {
+        // Likely nothing in all, with a €300 one-off known: drawn as +€300 and a hatched −€300.
+        val month = MonthSurplus(ym("2026-04"), eur(50), isClosed = true, runningTotal = eur(50))
+        val projection = SurplusProjection(ym("2026-05"), Estimate(Money.ZERO, eur(-20), eur(20)), eur(50), oneOffs = eur(300))
+        val forecast = ChartForecast(ForecastBasis.TYPICAL_MONTH, emptyList(), null, listOf(projection), null)
+        val scale = surplusScale(listOf(month), 100, forecast)
+        assertTrue("$scale", scale.bottom <= -30_000 && scale.top >= 30_000)
     }
 
     @Test
