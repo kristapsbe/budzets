@@ -91,7 +91,10 @@ class SpendingHistoryContentTest {
         later: List<MonthSurplus> = emptyList(),
     ) = SpendingHistoryUiState.Ready(CurrencySpec.DEFAULT, months, surplus, series, april, selected, highlighted, burnDown, later = later)
 
-    /** A month of [budget] with [spent] on the 3rd, a [boost] added on the 10th and a [oneOff] on the 5th, seen on 15 April. */
+    /**
+     * A month of [budget] with [spent] on the 3rd, a [boost] added on the 10th and a [oneOff] on the 5th, seen on 15 April.
+     * [debt] is still owed; [paidOff] was paid off on the 8th.
+     */
     private fun burnDown(
         month: YearMonth = april,
         budget: Money = eur(500),
@@ -99,6 +102,7 @@ class SpendingHistoryContentTest {
         boost: Money = Money.ZERO,
         debt: Money = Money.ZERO,
         oneOff: Money = Money.ZERO,
+        paidOff: Money = Money.ZERO,
     ): BurnDown {
         val zone = ZoneId.of("Europe/Riga")
         val summary = MonthSummary(month, budget, false, mapOf(food to CategorySummary(food, budget, boost, spent)))
@@ -109,7 +113,8 @@ class SpendingHistoryContentTest {
         val oneOffs = listOfNotNull(
             if (oneOff.isPositive) LedgerEntry(LedgerEntryId("o"), LedgerEntryType.ONE_OFF_CREDIT, SurplusPocket.Unallocated, oneOff, month.atDay(5).atStartOfDay(zone).plusHours(12).toInstant(), targetMonth = month) else null,
         )
-        return BurnDownCalculator.of(summary, boosts, mapOf(month.atDay(3) to spent), LocalDate.of(2026, 4, 15), zone, oneOffs)!!
+        val paid = if (paidOff.isPositive) mapOf(month.atDay(8) to paidOff) else emptyMap()
+        return BurnDownCalculator.of(summary, boosts, mapOf(month.atDay(3) to spent), LocalDate.of(2026, 4, 15), zone, oneOffs, paid)!!
     }
 
     /** March closed with +€160, February open at -€30, April under way with €400 still unspent. */
@@ -180,6 +185,35 @@ class SpendingHistoryContentTest {
         compose.onNodeWithText("€390.00 left").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Boost added").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a pay-off is named under the burn-down, the start names the debt before it, and the rise is keyed (Q66)`() {
+        show(ready(burnDown = burnDown(debt = eur(40), paidOff = eur(60))))
+        // €100 owed on the 1st, €60 of it paid off on the 8th. €250 of the €500 budget spent evenly by
+        // the 15th, from the €460 left after the €40 still owed.
+        compose.onNodeWithContentDescription(
+            "April 2026 (so far): Started with €400.00, after €100.00 of debt · Debt paid off +€60.00. €350.00 left. " +
+                "At an even pace, €210.00 would be left by today",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Started with €400.00, after €100.00 of debt").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Debt paid off +€60.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("€350.00 left").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Debt paid off").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Boost added").assertDoesNotExist()
+        compose.onNodeWithText("Boost or debt paid off").assertDoesNotExist()
+    }
+
+    @Test
+    fun `with a boost and a pay-off, one key names both`() {
+        show(ready(burnDown = burnDown(boost = eur(50), debt = eur(40), paidOff = eur(60))))
+        compose.onNodeWithContentDescription(
+            "April 2026 (so far): Started with €400.00, after €100.00 of debt · Boosts +€50.00 · Debt paid off +€60.00. €400.00 left",
+            substring = true,
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Boost or debt paid off").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Boost added").assertDoesNotExist()
+        compose.onNodeWithText("Debt paid off").assertDoesNotExist()
     }
 
     @Test

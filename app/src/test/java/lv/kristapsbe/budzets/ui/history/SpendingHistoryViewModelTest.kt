@@ -193,6 +193,36 @@ class SpendingHistoryViewModelTest : ViewModelTest() {
     }
 
     @Test
+    fun `a pay-off in the month under way steps its burn-down up on its day (Q66)`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        expenses.add(eur(540), food.id, LocalDate.of(2026, 3, 3))
+        surplus.closeMonth(ym("2026-03")).ok() // Food owes €40
+        expenses.add(eur(10), food.id, LocalDate.of(2026, 4, 3))
+        surplus.addOneOff(ym("2026-04"), eur(100)).ok()
+        val vm = viewModel()
+        vm.awaitReady { it.burnDown?.debt == eur(40) }
+
+        // Pay off, from all saved surplus, on the clock's day: the 15th.
+        surplus.transferFromAll(SurplusPocket.Category(food.id), eur(25)).ok()
+        val april = vm.awaitReady { it.burnDown?.paidOff?.isPositive == true }.burnDown!!
+        assertEquals(eur(40), april.debt)
+        assertEquals(eur(460), april.start)
+        assertEquals(eur(25), april.days[14].paidOff)
+        assertEquals(eur(485), april.days[14].available)
+        assertEquals(eur(15), april.owed)
+        // The Overview's "left": €500 less the €15 still owed and the €10 spent.
+        assertEquals(eur(475), april.left)
+
+        // A closed month carries none, so it has no pay-offs either.
+        vm.selectMonth(ym("2026-03"))
+        val march = vm.awaitReady { it.burnDown?.month == ym("2026-03") }.burnDown!!
+        assertEquals(Money.ZERO, march.debt)
+        assertEquals(Money.ZERO, march.paidOff)
+    }
+
+    @Test
     fun `a one-off boost is marked on the burn-down, and the line stays where it was (Q60)`() = runTest {
         val food = categories.create("Food")
         budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))

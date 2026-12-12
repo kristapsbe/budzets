@@ -65,9 +65,25 @@ class ChartScaleTest {
     @Test
     fun `the burn-down's scale reaches down to where the guide ends in debt`() {
         // €700 left after €300 of debt, nothing spent: the guide runs on to -€300 (Q57).
-        val days = (1..5).map { BurnDownDay(it, eur(700), Money.ZERO, Money.ZERO, eur(700)) }
+        val days = (1..5).map { BurnDownDay(it, eur(700), Money.ZERO, Money.ZERO, eur(700), owed = eur(300)) }
         val scale = burnDownScale(BurnDown(ym("2026-04"), eur(700), eur(300), days), 100)
         assertTrue("$scale", scale.bottom <= -30_000 && scale.top >= 70_000)
+    }
+
+    @Test
+    fun `after a pay-off the burn-down's scale reaches down to the debt still owed (Q66)`() {
+        // A €1,000 budget all owed, €900 of it paid off on the 3rd: the guide ends at -€100, not -€1,000.
+        val days = (1..5).map { day ->
+            val paid = day >= 3
+            BurnDownDay(
+                day, if (paid) eur(900) else Money.ZERO, Money.ZERO, Money.ZERO, if (paid) eur(900) else Money.ZERO,
+                paidOff = if (day == 3) eur(900) else Money.ZERO, owed = if (paid) eur(100) else eur(1000),
+            )
+        }
+        val burnDown = BurnDown(ym("2026-04"), Money.ZERO, eur(1000), days)
+        assertEquals(eur(-100), burnDown.guide(30))
+        val scale = burnDownScale(burnDown, 100)
+        assertTrue("$scale", scale.bottom in -50_000..-10_000 && scale.top >= 90_000)
     }
 
     @Test

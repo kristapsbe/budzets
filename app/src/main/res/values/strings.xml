@@ -409,6 +409,8 @@
     <string name="burn_down_started_after_debt">Started with %1$s, after %2$s of debt</string>
     <!-- %1$s is signed, e.g. "+€50.00". -->
     <string name="burn_down_boosts">Boosts %1$s</string>
+    <!-- %1$s is signed, e.g. "+€120.00": how much debt was paid off during the month. -->
+    <string name="burn_down_paid_off">Debt paid off %1$s</string>
     <string name="burn_down_one_offs">One-off boosts %1$s, in Unallocated surplus</string>
     <string name="burn_down_guide">At an even pace, %1$s would be left by today</string>
     <!-- With debt the guide spends the budget before debt, so it can go below zero. -->
@@ -416,6 +418,8 @@
     <string name="burn_down_legend_left">Left to spend</string>
     <string name="burn_down_legend_guide">Pace guide</string>
     <string name="burn_down_legend_boost">Boost added</string>
+    <string name="burn_down_legend_paid_off">Debt paid off</string>
+    <string name="burn_down_legend_boost_or_paid_off">Boost or debt paid off</string>
     <string name="legend_one_off">One-off boost</string>
     <string name="burn_down_likely_left">Likely %1$s left at the month’s end</string>
     <string name="burn_down_likely_over">Likely over by %1$s at the month’s end</string>
