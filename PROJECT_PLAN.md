@@ -128,7 +128,9 @@ Keep the assumptions easy to change.
     is repaid. A category with no amount set counts as zero. See the
     notes, Q43--Q44. 2026-11-19: Pay off and Add surplus move money
     in from all saved surplus at once, Unallocated first, then the
-    fullest pockets; Q46--Q48.)
+    fullest pockets; Q46--Q48. 2026-12-12: a closed month's Overview
+    shows saved surplus and debt as they stood at the end of that
+    month; Q63.)
 -   **Month finalization:** do not automatically lock a month merely
     because the date changes. Provide an explicit "Close month /
     finalize surplus" action, and explain that it snapshots the unused
@@ -410,7 +412,9 @@ Primary screen and default destination.
     category on the spending chart. Q60–Q61, 2026-12-11: one-off
     boosts are marked on the burn-down and drawn as their own segment
     of a month's surplus bar; without a forecast, the charts run on to
-    the last later month with a one-off boost.)
+    the last later month with a one-off boost. Q64, 2026-12-12: each
+    surplus bar runs from zero to the month's result, its one-offs
+    first covering what the month took.)
 
 ### 7.2 Add/edit expense
 

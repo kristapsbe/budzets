@@ -120,6 +120,10 @@ surplus and never netted against it.
 
 - **It comes out of the current month.** A category in debt has that much less to spend, and so
   does the month as a whole, until the debt is paid off. The daily amount, pace and widget follow.
+- **A closed month shows its own end.** On a closed month's Overview page, the saved surplus and
+  debt are as they stood at the end of that month, marked "At the end of November 2026". That counts
+  its close and earlier months' closes, whenever they were made, and anything else done by its last
+  day. Any other month shows today's figures, as the Surplus tab does.
 - **Paying it off.** Spend less than the reduced amount and closing the month clears it, or use
   **Pay off** to move saved surplus in at once: on the Surplus tab, or on the category's spending
   from the Overview. It fills in the debt, or all that's saved if that is less, and takes it from
@@ -181,10 +185,11 @@ above zero) or took from it (red, below), with a line for the running total. A m
 closed counts as if you closed it now, drawn lighter; that includes the current month, as it stands
 today. A month with no budget that was never closed counts nothing. Boosts funded by the surplus and
 one-off boosts count in their month, so the breakdown splits a month's result into what closing gave
-and what boosts took. A month's one-off boosts are a green segment of their own on its bar, drawn
-lighter like the rest of it until the month is closed. The scale reaches both parts of such a bar,
-including a part below zero when the month took more than its one-offs gave. Once every finished
-month is closed, the line ends at the
+and what boosts took. Every bar runs from zero to the month's result, so the line moves by exactly
+the bar. A month's one-off boosts first cover anything the month took, and what is left of them is a
+green segment of its own on top of the bar, drawn lighter like the rest of it until the month is
+closed. A month that took more than its one-offs gave is a red bar down to its result, and its
+one-offs are named only in the breakdown. Once every finished month is closed, the line ends at the
 Overview's saved surplus less its debt, plus what closing the current month now would add.
 
 A one-off boost added for a later month shows too, before forecasts start: the charts then run on to

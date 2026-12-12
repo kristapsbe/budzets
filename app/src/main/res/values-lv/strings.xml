@@ -47,6 +47,7 @@
     <string name="categories_exceed_overall">Kategoriju budžetu summa ir %1$s, kas pārsniedz kopējo budžetu %2$s.</string>
     <string name="saved_surplus">Uzkrātais pārpalikums</string>
     <string name="saved_surplus_hint">Neiztērētais budžets no noslēgtajiem mēnešiem un vienreizējie papildinājumi. Tas nav bankas konta atlikums.</string>
+    <string name="surplus_at_month_end">Mēneša beigās (%1$s)</string>
     <string name="debt">Parāds</string>
     <string name="debt_hint">Pārtēriņš, ko uzkrātais pārpalikums nesedza. Tas tiek atskaitīts no šī mēneša budžeta, līdz ir nomaksāts. Tērējiet šajā kategorijā mazāk vai nomaksājiet to no uzkrātā pārpalikuma.</string>
     <string name="debt_to_repay">Nomaksājamais parāds</string>

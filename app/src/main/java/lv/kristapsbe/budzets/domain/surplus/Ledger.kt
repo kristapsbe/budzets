@@ -8,6 +8,7 @@ import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.model.sumMoney
 import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 
 enum class LedgerEntryType(val sign: Int, val isClosure: Boolean = false) {
     /** Unspent budget when a month is first closed. */
@@ -137,6 +138,28 @@ object SurplusLedger {
      */
     fun merged(entries: List<LedgerEntry>, deleted: Set<CategoryId>): List<LedgerEntry> =
         if (deleted.isEmpty()) entries else entries.map { it.copy(pocket = effectivePocket(it.pocket, deleted)) }
+
+    /**
+     * The entries that make up the pockets at the end of [month] (Q63), for a closed month's figures.
+     *
+     * An entry counts if it belongs to [month] or an earlier one, whenever it was recorded: a close
+     * by its [LedgerEntry.sourceMonth], a boost or one-off boost by its [LedgerEntry.targetMonth],
+     * as [SurplusHistory] counts them. So does any other entry recorded by the month's last day in
+     * [zone]: transfers, and boosts and one-offs for later months. A close of a later month never
+     * counts. A pay-off made after the month ended is the next month's, even before the month was
+     * closed, and money that came in later to cover the month shows as debt at its end.
+     */
+    fun atEndOf(entries: List<LedgerEntry>, month: YearMonth, zone: ZoneId): List<LedgerEntry> {
+        val end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant()
+        return entries.filter { entry ->
+            val belongsTo = if (entry.type.isClosure) entry.sourceMonth else entry.targetMonth
+            when {
+                belongsTo != null && belongsTo <= month -> true
+                entry.type.isClosure -> false
+                else -> entry.createdAt < end
+            }
+        }
+    }
 
     /** One-off boosts that haven't been removed, oldest first. */
     fun activeOneOffs(entries: Iterable<LedgerEntry>): List<LedgerEntry> {

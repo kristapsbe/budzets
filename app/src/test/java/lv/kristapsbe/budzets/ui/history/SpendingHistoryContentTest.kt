@@ -500,6 +500,20 @@ class SpendingHistoryContentTest {
     }
 
     @Test
+    fun `a one-off used up covering what the month took isn't keyed, but its words stay (Q64)`() {
+        // Closing took €300 and a €200 one-off came in: the bar is −€100, all red.
+        val surplus = listOf(
+            MonthSurplus(march, eur(-100), isClosed = true, runningTotal = eur(-100), oneOffs = eur(200)),
+            MonthSurplus(april, null, isClosed = false, runningTotal = eur(-100)),
+        )
+        show(ready(surplus = surplus, selected = march))
+        compose.onNodeWithText("Took €100.00 from the surplus").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Closing the month: −€300.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("One-off boosts: +€200.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("One-off boost").assertDoesNotExist()
+    }
+
+    @Test
     fun `a later month shown without a forecast is planned, and lists what is in the surplus for it (Q61)`() {
         val may = ym("2026-05")
         val june = ym("2026-06")

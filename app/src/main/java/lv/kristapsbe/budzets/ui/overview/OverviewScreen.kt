@@ -288,7 +288,7 @@ private fun ReadyContent(state: OverviewUiState.Ready, actions: OverviewActions,
             }
         }
 
-        item { SurplusShortcut(state.savedSurplus, state.debt, money, actions.onOpenSurplus) }
+        item { SurplusShortcut(state.savedSurplus, state.debt, state.surplusAtEndOf, money, actions.onOpenSurplus) }
 
         if (!state.hasSpending) {
             item {
@@ -490,9 +490,13 @@ private fun AmountLine(label: String, value: String, color: Color = Color.Unspec
     }
 }
 
-/** Saved surplus and debt side by side, never netted: one pocket's savings don't pay another's debt (Q43). */
+/**
+ * Saved surplus and debt side by side, never netted: one pocket's savings don't pay another's debt (Q43).
+ *
+ * @param atEndOf the month whose end the figures show (Q63), said under them; null when they are today's.
+ */
 @Composable
-private fun SurplusShortcut(saved: Money, debt: Money, money: MoneyFormatter, onClick: () -> Unit) {
+private fun SurplusShortcut(saved: Money, debt: Money, atEndOf: YearMonth?, money: MoneyFormatter, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -513,6 +517,10 @@ private fun SurplusShortcut(saved: Money, debt: Money, money: MoneyFormatter, on
                     )
                     Text(money.format(debt), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                 }
+            }
+            if (atEndOf != null) {
+                val locale = LocalConfiguration.current.locales[0]
+                Text(stringResource(R.string.surplus_at_month_end, atEndOf.displayName(locale)), style = MaterialTheme.typography.bodySmall)
             }
             Text(stringResource(R.string.saved_surplus_hint), style = MaterialTheme.typography.bodySmall)
         }

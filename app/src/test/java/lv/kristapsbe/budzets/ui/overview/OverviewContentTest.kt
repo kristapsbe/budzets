@@ -57,6 +57,7 @@ class OverviewContentTest {
         backupReminder: BackupReminder? = null,
         daily: DailyAllowance? = null,
         debt: Money = Money.ZERO,
+        surplusAtEndOf: YearMonth? = null,
     ) = OverviewUiState.Ready(
         month = april,
         isCurrentMonth = true,
@@ -70,6 +71,7 @@ class OverviewContentTest {
         backupReminder = backupReminder,
         daily = daily,
         debt = debt,
+        surplusAtEndOf = surplusAtEndOf,
     )
 
     private fun show(state: OverviewUiState, actions: OverviewActions = OverviewActions()) {
@@ -128,6 +130,7 @@ class OverviewContentTest {
         val summary = MonthSummary(april, eur(600), false, mapOf(food to foodSummary, fun_ to funSummary))
         show(ready(summary, listOf(CategoryRow(food, "Food", false, foodSummary), CategoryRow(fun_, "Fun", false, funSummary)), debt = eur(40)))
 
+        compose.onNodeWithText("At the end of", substring = true).assertDoesNotExist() // open: today's figures
         compose.onNodeWithText("€420.00 left").assertIsDisplayed() // 600 − 40 − 140
         compose.onNodeWithText("€140.00 of €560.00 spent").assertIsDisplayed()
         compose.onNodeWithText("Debt to repay").assertIsDisplayed()
@@ -140,6 +143,19 @@ class OverviewContentTest {
         list.performScrollToNode(hasText("−€40.00 debt"))
         compose.onNodeWithText("€20.00 left").assertIsDisplayed() // 100 − 40 − 40
         compose.onNodeWithText("€40.00 of €60.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a closed month's surplus card says its figures are as at the month's end (Q63)`() {
+        val foodSummary = CategorySummary(food, eur(300), Money.ZERO, eur(100))
+        val summary = MonthSummary(april, eur(600), false, mapOf(food to foodSummary))
+        show(ready(summary, listOf(CategoryRow(food, "Food", false, foodSummary)), closeStatus = CloseStatus.CLOSED, debt = eur(40), surplusAtEndOf = april))
+
+        val list = compose.onNode(verticalList)
+        list.performScrollToNode(hasText("At the end of April 2026"))
+        compose.onNodeWithText("At the end of April 2026").assertIsDisplayed()
+        compose.onNodeWithText("Debt").assertIsDisplayed()
+        compose.onNodeWithText("€42.00").assertIsDisplayed()
     }
 
     @Test

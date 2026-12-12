@@ -71,21 +71,22 @@ class ChartScaleTest {
     }
 
     @Test
-    fun `the surplus scale reaches a split bar's own part below zero (Q62)`() {
-        // A €500 one-off, €400 of it spent through a boost: +€100 in all, drawn as +€500 and −€400.
+    fun `the surplus scale stops at a net bar's result, however its one-offs and boosts split it (Q64)`() {
+        // A €500 one-off, €400 of it spent through a boost: +€100 in all, drawn as +€100.
         val month = MonthSurplus(ym("2026-04"), eur(100), isClosed = false, runningTotal = eur(100), boosts = eur(-400), oneOffs = eur(500))
         val scale = surplusScale(listOf(month), 100)
-        assertTrue("$scale", scale.bottom <= -40_000 && scale.top >= 50_000)
+        assertEquals(0L, scale.bottom)
+        assertTrue("$scale", scale.top in 10_000..20_000)
     }
 
     @Test
-    fun `the surplus scale reaches a forecast month's own part below zero`() {
-        // Likely nothing in all, with a €300 one-off known: drawn as +€300 and a hatched −€300.
+    fun `a forecast month's scale reaches its range, not its one-offs`() {
+        // Likely nothing in all, with a €300 one-off known: no bar, a whisker of ±€20.
         val month = MonthSurplus(ym("2026-04"), eur(50), isClosed = true, runningTotal = eur(50))
         val projection = SurplusProjection(ym("2026-05"), Estimate(Money.ZERO, eur(-20), eur(20)), eur(50), oneOffs = eur(300))
         val forecast = ChartForecast(ForecastBasis.TYPICAL_MONTH, emptyList(), null, listOf(projection), null)
         val scale = surplusScale(listOf(month), 100, forecast)
-        assertTrue("$scale", scale.bottom <= -30_000 && scale.top >= 30_000)
+        assertTrue("$scale", scale.bottom in -5_000..-2_000 && scale.top in 5_000..10_000)
     }
 
     @Test
