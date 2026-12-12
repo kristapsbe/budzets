@@ -98,8 +98,9 @@ sealed interface OverviewUiState {
          */
         val debt: Money = Money.ZERO,
         /**
-         * For a closed month, the month whose end [savedSurplus] and [debt] show (Q63); null when
-         * they are today's, as for every month that isn't closed.
+         * The month whose end [savedSurplus] and [debt] show: a closed month (Q63) or any past one
+         * (Q65). null when they are today's, as for the month under way, unless it was closed early,
+         * and later months.
          */
         val surplusAtEndOf: YearMonth? = null,
     ) : OverviewUiState {
@@ -178,9 +179,11 @@ class OverviewViewModel(
             val balances = SurplusLedger.balances(SurplusLedger.merged(ledger, deleted))
             // Q43: debt comes out of the month under way; every other month reads as it was.
             val summary = MonthSummaryCalculator.withDebt(plain, balances, current, closed)
-            // Q63: a closed month's surplus card shows its own end; any other month shows today.
+            // Q63, Q65: a past month's surplus card shows its own end, closed or not, so a month before
+            // any activity shows nothing; the month under way and later ones show today.
             val isClosed = month in closed
-            val shown = if (isClosed) monthEndBalances(ledger, month, allCategories) else balances
+            val atEnd = isClosed || month < current
+            val shown = if (atEnd) monthEndBalances(ledger, month, allCategories) else balances
             OverviewUiState.Ready(
                 month = month,
                 isCurrentMonth = month == current,
@@ -199,7 +202,7 @@ class OverviewViewModel(
                 oneOffTotal = oneOffTotal,
                 daily = PaceCalculator.dailyAllowance(summary, today, byDay[today] ?: Money.ZERO),
                 debt = SurplusLedger.owed(shown),
-                surplusAtEndOf = month.takeIf { isClosed },
+                surplusAtEndOf = month.takeIf { atEnd },
             ) as OverviewUiState
         }.catch { emit(OverviewUiState.Error(it.message)) }
 

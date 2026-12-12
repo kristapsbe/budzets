@@ -1716,6 +1716,8 @@ from how a debug build runs its first frame, and a release build stays far below
     Overview, the Surplus tab and the widget, never netted. The surplus chart's running total is
     still the net. *Amended on 2026-12-12 by Q63:* a closed month's Overview page shows both as
     they stood at that month's end; every other month, and the Surplus tab and widget, show today.
+    *Amended again the same day by Q65:* every past month's page shows its own end, closed or not;
+    only the current month (unless closed early) and later months show today.
   - "Debt" is used for a balance below zero. What a month took from a pocket in the review reads
     "overspent", because it's debt only if the pocket ends below zero. The review says which:
     "Pays off its €40.00 debt", "Pays off €25.00 of its debt; €15.00 is still owed", "Leaves it
@@ -2874,7 +2876,9 @@ from how a debug build runs its first frame, and a release build stays far below
   - A category deleted after the month was a pocket of its own then, so only categories deleted by
     the month's last day merge into Unallocated for it.
   - A month that isn't closed, the current one included, shows today's balances as before. So does a
-    later month. The Surplus tab and the widget are unchanged.
+    later month. The Surplus tab and the widget are unchanged. *Superseded in part later the same
+    day by Q65:* a past month that isn't closed shows its own end too; the current month, unless
+    closed early, and later months still show today's.
   - Only the card changes. The month's figures still take debt out of the open month under way
     only (Q43), from today's balances.
 - **No ledger, database, backup or settings change.** The reopen rule is untouched.
@@ -2939,6 +2943,63 @@ from how a debug build runs its first frame, and a release build stays far below
   - **R8 release build** with a throwaway key (keystore and `keystore.properties` deleted
     afterwards), the seed restored: the same card and chart, and nothing in the crash log.
 - **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets.
+
+## Past months' surplus card (2026-12-12)
+
+- **Reported:** past months with no activity showed today's debt on the Overview's "Saved surplus /
+  Debt" card. Only later months should show today's figures; months before the first activity
+  shouldn't show debt.
+- **Cause:** Q63 gave the card a month's end only for a closed month. Every other month, past ones
+  included, showed today's balances.
+- **Q65 A past month that has activity but isn't closed** (the recommended option): it shows its
+  own end too, with the "At the end of …" line, like a closed month.
+  - Every month before the current one shows the pockets as they stood at its end, closed or not.
+  - The current month (unless closed early, which Q63 already covered) and later months show today's.
+  - A month before the first activity has nothing in the ledger by its end, so it shows €0.00 saved
+    and no debt. "First activity" needs no definition of its own.
+  - The month's own close isn't counted until it is closed. The "isn't closed yet" banner is above.
+  - Supersedes Q63's "a month that isn't closed shows today's balances" for past months.
+  - The other option kept today's figures for an unclosed past month and blanked only the months
+    before the first expense, budget or surplus entry.
+- **Unchanged:**
+  - The month's figures take debt out of the open month under way only (Q43).
+  - The Surplus tab and the widget show today.
+  - No ledger, database, backup or settings change. The reopen rule is untouched.
+  - No new strings.
+- **Code:**
+  - `OverviewViewModel.observeMonth`: the card reads `monthEndBalances` and sets `surplusAtEndOf`
+    when the month is closed **or before the current one**. `rows(...)` still asks only whether it
+    is closed.
+  - KDoc of `OverviewUiState.Ready.surplusAtEndOf` updated.
+  - No signature changed, so the Baseline Profiles weren't touched.
+- **Verified:**
+  - 599 tests (1 new). `OverviewViewModelTest`: with February closed €40 over and March open,
+    January shows nothing and March shows February's €40 debt "at its end", while April shows
+    today's. After an April pay-off, April and May read today's zero and March still €40. Against
+    the code before the change, the test fails on January (€40 instead of €0).
+  - Full suite: runs 1, 2 and 4 clean. Run 3 had 2 failures in `BudgetsViewModelTest`, "Dispatchers.Main
+    is used concurrently with setting it": the known flake. That test creates its ViewModels without
+    `.clearedAfterTest()`. Found, not changed.
+  - Lint: 0 errors; its 2 warnings are the version notices.
+  - **Emulator** `Medium_Phone_API_37.0`, `-read-only`, debug build. Seed: a format 3 backup written
+    by a temporary Robolectric test with a moving clock (deleted afterwards), restored through
+    Downloads.
+    - October: Food +€50 and Fun −€40, closed on 2 November.
+    - November: spending, left open.
+    - December: €20 of Fun's debt paid from Food on the 5th, so today is €30 saved and €20 owed.
+    - **What the pages showed:**
+      - September (before any activity): €0.00 saved, no debt, "At the end of September 2026".
+        Before the change it showed today's €30.00 and €20.00.
+      - October (closed): €50.00 and €40.00, at its end, as before.
+      - November (open, past): €50.00 and €40.00, "At the end of November 2026", under "This month
+        isn't closed yet".
+      - December and January: today's €30.00 and €20.00, without the line.
+    - Latvian, dark mode, font scale 1.5: "Mēneša beigās (Novembris 2026)" and "(Septembris 2026)"
+      each fit on one line.
+  - Seen, not changed: September, with no budget and nothing in it, still gets the "This month isn't
+    closed yet" banner, as every past open month does.
+- **Not verified:** a real phone, TalkBack, landscape and tablets. No release build: the change is
+  one condition in a ViewModel, with no new class or keep rule.
 
 ## Open questions
 

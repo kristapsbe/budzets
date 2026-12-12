@@ -130,7 +130,8 @@ Keep the assumptions easy to change.
     in from all saved surplus at once, Unallocated first, then the
     fullest pockets; Q46--Q48. 2026-12-12: a closed month's Overview
     shows saved surplus and debt as they stood at the end of that
-    month; Q63.)
+    month; Q63. Same day: so does every past month, closed or not,
+    so months before the first activity show no debt; Q65.)
 -   **Month finalization:** do not automatically lock a month merely
     because the date changes. Provide an explicit "Close month /
     finalize surplus" action, and explain that it snapshots the unused
