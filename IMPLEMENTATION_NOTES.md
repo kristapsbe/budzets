@@ -2656,6 +2656,7 @@ from how a debug build runs its first frame, and a release build stays far below
     it.
   - **Part of the approved plan:** in the surplus chart a month's one-offs are their own solid
     segment, in their own colour, with a key.
+    *Superseded in part on 2026-12-12 by Q62:* the segment is lighter until its month is closed.
 - **No ledger, database, backup or settings change.** The Overview, the widget and the spending
   chart's budget line are unchanged.
 - **The marks:**
@@ -2681,10 +2682,12 @@ from how a debug build runs its first frame, and a release build stays far below
     - Own part below zero (a month that took more than the one-off gave, or a later month with only
       a boost): the own part goes down as before, and the one-off segment rises from zero.
     - The one-off segment is always solid, closed month or not, forecast or not: the money is in the
-      surplus already.
-    - The scale reaches the one-off segment too.
+      surplus already. *Superseded on 2026-12-12 by Q62:* it is lighter, with an outline, until its
+      month is closed.
+    - The scale reaches the one-off segment too. *It missed the own part's end below zero; fixed on
+      2026-12-12.*
     - "Not closed yet" is keyed only when there is a lighter part to explain. A month whose result is
-      all one-off has none.
+      all one-off has none. *Since Q62 every month not closed yet has a lighter part.*
   - **Forecast months** get the same segment on their hatched bar. `SurplusProjection.oneOffs` is
     new, and their breakdown names the one-off part, since it is known, not forecast.
 - **Later months (Q61):**
@@ -2757,6 +2760,78 @@ from how a debug build runs its first frame, and a release build stays far below
       January's breakdown lists "One-off boosts: +€150.00".
   - **R8 release build** with a throwaway key, the first seed restored: the same burn-down, segment
     and planned months, and nothing in the crash log.
+- **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets.
+
+## Surplus chart: split bars inside the plot, lighter one-offs until closed (2026-12-12)
+
+- **Reported:** the surplus chart didn't look right any more.
+  - Its bar no longer looked semi-transparent.
+  - The red part of a bar ran past the grey column behind the selected month.
+- **Why:** both came from the split bar added by Q60.
+  - **Running past the plot:** a month with one-offs whose own part (closing plus boosts) is below
+    zero draws that part down from zero, with the one-off segment rising from zero.
+    - `surplusScale` counted the month's net result, its running total and its one-offs, but not the
+      own part's end (result less one-offs).
+    - Example: a €500 one-off with €450 of it boosted into Food and spent nets +€200, but its own
+      part is −€300.
+    - With every other figure at or above zero the scale stopped at zero. The red part then hung
+      below the plot, over the month labels and the legend: `horizontalScroll` doesn't clip
+      vertically, and the grey column ends at the plot's bottom.
+  - **Not semi-transparent:** Q60 drew the one-off segment solid in every month, including the month
+    under way. Before Q60 that month was one lighter bar.
+- **Q62 One-off segment in a month not closed yet** (the recommended option): it follows its month,
+  like the rest of the bar.
+  - It is lighter (35 %) with an outline of the full green while the month isn't closed: the month
+    under way, planned months (Q61) and forecast months.
+  - It is solid once the month is closed.
+  - On a forecast bar it is lighter with an outline, not hatched, since the amount is known.
+  - Supersedes Q60's "always solid". The other options were keeping it solid and only fixing the
+    scale, or dropping the segment for one lighter bar as before Q60.
+- **Changes:**
+  - `surplusScale` also reaches `result − oneOffs` for real and later months, and
+    `expected − oneOffs` for forecast months. That equals the result when there are no one-offs.
+  - `SurplusChart` draws both parts of a real or later month's bar with one local `drawPart`
+    (solid, or lighter with an outline). A forecast month's one-off part uses it as not closed.
+  - `SurplusLegend` keys "Not closed yet" whenever a shown month has a result and isn't closed, or a
+    forecast month has a one-off. The "all one-off" exception is gone. The "One-off boost" key stays
+    a solid swatch: it names the colour, and "Not closed yet" explains the lighter fill, as for blue.
+  - The 2 dp gap between the parts is unchanged. With both parts outlined it still shows (about
+    1 dp clear), checked on the emulator.
+  - No ledger, database, backup, settings or string change. Baseline Profiles: the charts screen
+    isn't profiled, so no edit.
+- **Verified:**
+  - 586 tests (3 new, 1 reversed):
+    - `ChartScaleTest` +2: a month nets +€100 from a €500 one-off, so its own part is −€400, and the
+      scale reaches it. A forecast month's own part below zero is reached too.
+    - `SpendingHistoryContentTest`:
+      - "a month with nothing but a one-off has no lighter bar to explain" is reversed: an open,
+        all-one-off month now keys "Not closed yet".
+      - +1: a closed all-one-off month keys it not.
+  - The full suite ran three times clean. Lint: 0 errors; its 2 warnings are the version notices.
+  - **Emulator** `Medium_Phone_API_37.0`, `-read-only`, debug build. Seeds: format 3 backups written
+    by a temporary Robolectric test with a moving clock (deleted afterwards), restored through
+    Downloads.
+    - **First seed,** no forecast:
+      - October closed (+€115).
+      - November closed, with a €100 one-off: +€300.
+      - In December, a €500 one-off, a €450 Food boost from Unallocated, and €1,100 spent of
+        €1,250. Closing now gives +€150, for +€200 in all.
+      - A €150 one-off for February 2027.
+    - **`main` on the first seed** shows the report: December's red part runs below the €0 line and
+      the grey column, over "Not closed yet" in the legend, and every green segment is solid.
+    - **This branch on the first seed:**
+      - The scale runs from −€500 to €1,000. December's −€300 part ends inside the plot and the grey
+        column.
+      - December's and February's green segments are lighter with an outline. November's is solid.
+      - "Not closed yet" is keyed.
+      - Checked in dark mode, and in Latvian at font scale 1.5.
+    - **Second seed,** July–November closed (forecast on), with the same December and a €150 one-off
+      for January: January's one-off segment is lighter and outlined on its hatched bar, under the
+      whisker, with the gap clear.
+    - **Third seed,** with a €100 boost and €700 spent in December: its own part is +€100 and lighter,
+      the lighter €500 segment sits on top, and the gap between the two outlines shows.
+  - **R8 release build** with a throwaway key, the first seed restored: the same chart, and nothing
+    in the crash log.
 - **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets.
 
 ## Open questions

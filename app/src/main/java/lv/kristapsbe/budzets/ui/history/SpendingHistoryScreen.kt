@@ -330,9 +330,10 @@ private fun SurplusLegend(state: SpendingHistoryUiState.Ready, modifier: Modifie
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LegendKey(stringResource(R.string.history_legend_added)) { Swatch(colors.positive) }
         LegendKey(stringResource(R.string.history_legend_taken)) { Swatch(colors.negative) }
-        // Lighter bars are the parts months gave or took themselves; a one-off part is always solid (Q60).
+        // Every part of a month not closed yet is lighter, its one-off part included (Q62), and so is
+        // a forecast month's one-off part: its own part is hatched, keyed as a forecast below.
         val shown = state.surplus + state.later
-        if (shown.any { month -> month.result?.let { !month.isClosed && it != month.oneOffs } == true }) {
+        if (shown.any { it.result != null && !it.isClosed } || state.forecast?.surplus.orEmpty().any { it.oneOffs.isPositive }) {
             LegendKey(stringResource(R.string.history_legend_not_closed)) {
                 Box(
                     Modifier

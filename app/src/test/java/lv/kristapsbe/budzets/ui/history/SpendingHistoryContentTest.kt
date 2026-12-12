@@ -478,10 +478,21 @@ class SpendingHistoryContentTest {
     }
 
     @Test
-    fun `a month with nothing but a one-off has no lighter bar to explain`() {
+    fun `a month not closed yet that has nothing but a one-off is lighter too, and keyed (Q62)`() {
         val surplus = listOf(
             MonthSurplus(march, eur(160), isClosed = true, runningTotal = eur(160)),
             MonthSurplus(april, eur(200), isClosed = false, runningTotal = eur(360), oneOffs = eur(200)),
+        )
+        show(ready(surplus = surplus))
+        compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Not closed yet").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a closed month's one-off is solid, with no lighter bar to explain`() {
+        val surplus = listOf(
+            MonthSurplus(march, eur(200), isClosed = true, runningTotal = eur(200), oneOffs = eur(200)),
+            MonthSurplus(april, null, isClosed = false, runningTotal = eur(200)),
         )
         show(ready(surplus = surplus))
         compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
