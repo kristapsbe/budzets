@@ -120,10 +120,11 @@ surplus and never netted against it.
 
 - **It comes out of the current month.** A category in debt has that much less to spend, and so
   does the month as a whole, until the debt is paid off. The daily amount, pace and widget follow.
-- **A closed month shows its own end.** On a closed month's Overview page, the saved surplus and
-  debt are as they stood at the end of that month, marked "At the end of November 2026". That counts
-  its close and earlier months' closes, whenever they were made, and anything else done by its last
-  day. Any other month shows today's figures, as the Surplus tab does.
+- **A past month shows its own end.** On the Overview page of a past month, closed or not, the
+  saved surplus and debt are as they stood at the end of that month, marked "At the end of November
+  2026". That counts its close (once it is closed) and earlier months' closes, whenever they were
+  made, and anything else done by its last day. So a month before you started shows nothing saved
+  and no debt. The current month and later ones show today's figures, as the Surplus tab does.
 - **Paying it off.** Spend less than the reduced amount and closing the month clears it, or use
   **Pay off** to move saved surplus in at once: on the Surplus tab, or on the category's spending
   from the Overview. It fills in the debt, or all that's saved if that is less, and takes it from

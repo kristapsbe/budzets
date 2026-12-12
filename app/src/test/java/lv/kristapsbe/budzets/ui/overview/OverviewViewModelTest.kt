@@ -20,6 +20,7 @@ import org.junit.Before
 import org.junit.Test
 import java.time.Duration
 import java.time.LocalDate
+import java.time.YearMonth
 
 class OverviewViewModelTest : ViewModelTest() {
 
@@ -221,6 +222,48 @@ class OverviewViewModelTest : ViewModelTest() {
         assertEquals(eur(25), march.debt)
         assertEquals(eur(60), march.savedSurplus)
     }
+
+    @Test
+    fun `a past month's surplus card shows its own end, closed or not, so one before any activity shows nothing (Q65)`() = runTest {
+        val fun_ = categories.create("Fun")
+        budgets.setTarget(BudgetScope.Category(fun_.id), BudgetTarget(monthlyMinor = 10_000), ym("2026-02"))
+        expenses.add(eur(140), fun_.id, LocalDate.of(2026, 2, 5)) // €40 over
+        surplus.closeMonth(ym("2026-02")).ok()
+        expenses.add(eur(30), fun_.id, LocalDate.of(2026, 3, 5)) // March isn't closed
+
+        val april = awaitReady { it.debt == eur(40) }
+        assertNull(april.surplusAtEndOf)
+
+        // Before any activity: nothing saved and nothing owed, rather than today's debt.
+        val january = page(vm, ym("2026-01"))
+        assertEquals(Money.ZERO, january.debt)
+        assertEquals(Money.ZERO, january.savedSurplus)
+        assertEquals(ym("2026-01"), january.surplusAtEndOf)
+
+        // Not closed, but past: February's debt as it stood at March's end.
+        val march = page(vm, ym("2026-03"))
+        assertEquals(CloseStatus.OPEN, march.closeStatus)
+        assertEquals(eur(40), march.debt)
+        assertEquals(Money.ZERO, march.summary.debt) // its figures still take no debt (Q43)
+        assertEquals(ym("2026-03"), march.surplusAtEndOf)
+
+        // Paid off in April from a one-off: today's months read it, the past ones don't.
+        surplus.addOneOff(ym("2026-04"), eur(40)).ok()
+        surplus.transfer(SurplusPocket.Unallocated, SurplusPocket.Category(fun_.id), eur(40)).ok()
+        val paid = awaitReady { it.debt.isZero }
+        assertNull(paid.surplusAtEndOf)
+
+        // A new ViewModel, so every page is read after the pay-off.
+        val after = OverviewViewModel(SavedStateHandle(), budgets, surplus, categories, settings, expenses, clock).clearedAfterTest()
+        val may = page(after, ym("2026-05"))
+        assertEquals(Money.ZERO, may.debt)
+        assertNull(may.surplusAtEndOf)
+        assertEquals(eur(40), page(after, ym("2026-03")).debt)
+        assertEquals(Money.ZERO, page(after, ym("2026-01")).debt)
+    }
+
+    private suspend fun page(of: OverviewViewModel, month: YearMonth): OverviewUiState.Ready =
+        of.stateFor(month).awaitFirst { it is OverviewUiState.Ready } as OverviewUiState.Ready
 
     @Test
     fun `once the month under way is closed, debt no longer comes out of it`() = runTest {
