@@ -268,6 +268,7 @@ private fun BurnDownSection(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(burnDownStart(burnDown, money), style = MaterialTheme.typography.bodyMedium)
             burnDownBoosts(burnDown, money)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            burnDownPaidOff(burnDown, money)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             burnDownOneOffs(burnDown, money)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             WarningText(burnDownLeft(burnDown, money), warning = burnDown.left.isNegative, style = MaterialTheme.typography.bodyLarge)
             burnDownGuide(burnDown, money)?.let {
@@ -284,7 +285,10 @@ private fun BurnDownSection(
     }
 }
 
-/** What the burn-down's marks mean; the boost and one-off keys only when the month has one to explain. */
+/**
+ * What the burn-down's marks mean; the rise key (boosts and pay-offs, Q66) and the one-off key only
+ * when the month has one to explain.
+ */
 @Composable
 private fun BurnDownLegend(burnDown: BurnDown, modifier: Modifier) {
     val colors = chartColors
@@ -293,8 +297,8 @@ private fun BurnDownLegend(burnDown: BurnDown, modifier: Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LegendKey(stringResource(R.string.burn_down_legend_left)) { LineKey(lineColor, dotAt = 1f) }
         LegendKey(stringResource(R.string.burn_down_legend_guide)) { LineKey(guideColor, LineStyle.DASHED, width = 1.5.dp) }
-        if (burnDown.boostsAdded.isPositive) {
-            LegendKey(stringResource(R.string.burn_down_legend_boost)) {
+        burnDownRiseKey(burnDown)?.let { riseKey ->
+            LegendKey(riseKey) {
                 Canvas(Modifier.width(12.dp).height(16.dp)) {
                     val x = size.width / 2
                     val dot = 4.dp.toPx()

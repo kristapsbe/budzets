@@ -146,16 +146,21 @@ The chart icon in the Overview's top bar opens the charts screen. At the top, th
 what is left of a month's budget day by day. It opens on the current month and follows any month
 you tap in the charts below.
 - The line starts at what the month could spend on its first day: the budget, less any debt
-  carried into the month under way.
-- It falls with each day's spending, and steps up (blue) on the day a boost was added.
+  carried into the month under way. That debt includes any of it paid off since.
+- It falls with each day's spending. It steps up (blue) on the day a boost was added or debt was
+  paid off, whether by Pay off, a move into a pocket in debt, or a one-off boost while Unallocated
+  is in debt. The words under the chart name them ("Debt paid off +€60.00"). Debt from closing an
+  earlier month stays in the start, whenever that month was closed.
 - It runs to today, or to the end of a past month, and turns red below zero. In the current month
   it ends at the Overview's "left" figure.
 - The dashed pace guide is what would be left spending the budget at an even pace. It rises with
   each boost.
   - Without debt it reaches zero at the month's end, and on today it is the Overview's pace guide.
-  - With debt it spends the budget before the debt, so it ends at the debt carried in. Ending above
-    that point means the debt shrank; ending below it means the debt grew.
-- One-off boosts don't move the line, since they go to the surplus, not the budget. Each is marked
+  - With debt it spends the budget before the debt, so it ends at the debt still owed. Ending above
+    that point means the month came out ahead; ending below it means the month overspent. A pay-off
+    raises it by the whole amount.
+- One-off boosts don't move the line, since they go to the surplus, not the budget. The exception
+  is the part of one that pays off a debt in Unallocated, which steps the line up. Each is marked
   with a green diamond on the day it was added, and named under the chart ("One-off boosts +€200.00,
   in Unallocated surplus").
 - A month with no budget shows "No budget set" in its place.

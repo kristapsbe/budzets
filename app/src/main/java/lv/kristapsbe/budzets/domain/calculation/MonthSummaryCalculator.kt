@@ -137,10 +137,15 @@ object MonthSummaryCalculator {
         balances: Map<SurplusPocket, Money>,
         currentMonth: YearMonth,
         closedMonths: Set<YearMonth>,
-    ): MonthSummary {
-        val carries = summary.month == currentMonth && summary.month !in closedMonths && summary.overallEffective.isPositive
-        return if (carries) summary.carrying(SurplusLedger.debts(balances)) else summary
-    }
+    ): MonthSummary =
+        if (carriesDebt(summary, currentMonth, closedMonths)) summary.carrying(SurplusLedger.debts(balances)) else summary
+
+    /**
+     * Whether debt comes out of [summary]'s month ([withDebt]), whatever is owed now: the burn-down
+     * also asks it once the debt has been paid off in full (Q66).
+     */
+    fun carriesDebt(summary: MonthSummary, currentMonth: YearMonth, closedMonths: Set<YearMonth>): Boolean =
+        summary.month == currentMonth && summary.month !in closedMonths && summary.overallEffective.isPositive
 
     private fun activeBoosts(boosts: Iterable<Boost>, month: YearMonth): Map<CategoryId, Money> =
         boosts

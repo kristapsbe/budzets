@@ -7,6 +7,7 @@ import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.model.sumMoney
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
@@ -159,6 +160,33 @@ object SurplusLedger {
                 else -> entry.createdAt < end
             }
         }
+    }
+
+    /**
+     * How much the debt ([owed]) fell on each day of [month] in [zone] (Q66), for the burn-down to
+     * step up on, as it does for a boost. [entries] are as balances see them ([merged]).
+     *
+     * Closes are carried in whenever they were recorded: the debt an earlier month left is in the
+     * month's start, not a step. So is everything else recorded before the month's first day. Each
+     * later day's other entries then apply in turn: pay-offs and other moves into a pocket in debt,
+     * a one-off boost while Unallocated is in debt, a released boost going back to a pocket in debt.
+     *
+     * Only days on which the debt fell are listed. It can rise only because a close recorded later
+     * is counted first (a pocket emptied by a move, then pushed below zero by the close). Such a
+     * rise is left in the start, so the start less the steps still ends at today's debt.
+     */
+    fun paidOff(entries: List<LedgerEntry>, month: YearMonth, zone: ZoneId): Map<LocalDate, Money> {
+        val first = month.atDay(1).atStartOfDay(zone).toInstant()
+        val (carried, later) = entries.partition { it.type.isClosure || it.createdAt < first }
+        val balances = balances(carried).toMutableMap()
+        val falls = mutableMapOf<LocalDate, Money>()
+        for ((date, day) in later.groupBy { it.createdAt.atZone(zone).toLocalDate() }.toSortedMap()) {
+            val before = owed(balances)
+            for (entry in day) balances[entry.pocket] = (balances[entry.pocket] ?: Money.ZERO) + entry.signedAmount
+            val fall = before - owed(balances)
+            if (fall.isPositive) falls[date] = fall
+        }
+        return falls
     }
 
     /** One-off boosts that haven't been removed, oldest first. */

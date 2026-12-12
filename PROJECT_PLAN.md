@@ -415,7 +415,8 @@ Primary screen and default destination.
     of a month's surplus bar; without a forecast, the charts run on to
     the last later month with a one-off boost. Q64, 2026-12-12: each
     surplus bar runs from zero to the month's result, its one-offs
-    first covering what the month took.)
+    first covering what the month took. Q66, same day: a debt
+    pay-off steps the burn-down up on its day, as a boost does.)
 
 ### 7.2 Add/edit expense
 

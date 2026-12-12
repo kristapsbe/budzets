@@ -1893,6 +1893,7 @@ from how a debug build runs its first frame, and a release build stays far below
   - **Q50 Where:** at the top of the charts screen. It opens on the current month and follows any
     month tapped in the two charts below, so past months have one too.
   - **Q51 Guide line:** a dashed even-pace guide that rises with each boost.
+    *Amended on 2026-12-12 by Q66:* and with each pay-off, by its whole amount.
   - **Q52 One-off boosts:** no jump. They change no budget figure (Q29), so the line rises only
     when the money is used for a boost, and its end always matches the Overview's "left".
     *Amended on 2026-12-11 by Q60:* still no jump, but each one-off is marked on the day it was
@@ -1926,6 +1927,8 @@ from how a debug build runs its first frame, and a release build stays far below
   - A budget edited mid-month isn't dated (a config is updated in place), so the base applies from
     day 1.
   - The debt is today's. A payoff made mid-month moves the whole line instead of showing as a step.
+    *Superseded on 2026-12-12 by Q66:* a pay-off steps the line up on its day, as a boost does, and
+    the start names the debt from before it.
   - The breakdown at the bottom of the screen still measures the month against its budget before
     debt, as the spending chart's dashed line does (Q37). With debt in the month under way its
     "left" is therefore larger than the burn-down's. The burn-down names the debt in its first
@@ -1939,6 +1942,7 @@ from how a debug build runs its first frame, and a release build stays far below
     plots start at the same x.
   - The plot is 180 dp high, full width, with no sideways scroll. Day labels are 1, 8, 15, 22 and
     29 under the middle of their day.
+  - *Since Q66 (2026-12-12) a pay-off is drawn the same way, and the key names what the rises are.*
   - The key shows "Boost added" only with a boost, and "Over budget" only once the line goes below
     zero.
 - **Words:**
@@ -2459,6 +2463,9 @@ from how a debug build runs its first frame, and a release build stays far below
   - With debt it starts where the line starts and ends at −debt, the debt carried in. Ending above
     that point means the debt shrank, below it that it grew, and above zero that it's paid off. A
     boost still raises it by boost × (N − d) / N, and it never goes below −debt.
+    *Amended on 2026-12-12 by Q66:* `debt` here is what is still owed on the day. A pay-off raises
+    the guide by its whole amount, and the guide ends at the debt still owed, not the debt carried
+    in.
 - **Deliberately unchanged:** the Overview's pace guide and status, the daily amount and the widget
   still measure against what the month can spend after debt (Q43), so paying the debt off stays
   their target. In debt the chart's guide on today therefore differs from the Overview's pace guide.
@@ -3000,6 +3007,131 @@ from how a debug build runs its first frame, and a release build stays far below
     closed yet" banner, as every past open month does.
 - **Not verified:** a real phone, TalkBack, landscape and tablets. No release build: the change is
   one condition in a ViewModel, with no new class or keep rule.
+
+## Debt payoffs on the burn-down (2026-12-12)
+
+- **Asked for:** a debt payoff should show on the "Budget left" chart the same as a boost, moving
+  the line up.
+- **Before:** the burn-down took today's debt off the month under way, so a payoff made mid-month
+  raised the whole line, start included, instead of a step (a limit listed under Q50).
+- **Q66** (both recommended options):
+  - **What counts:** anything recorded during the month that lowers the debt. That covers Pay off,
+    a move into a pocket in debt, a one-off boost while Unallocated is in debt, and a released boost
+    going back to a pocket in debt. Debt from closing an earlier month stays in the start, whenever
+    that month was closed. The line still ends at the Overview's "left".
+    - The other option stepped on every change by date, so closing last month on the 3rd would
+      drop or raise the line on the 3rd.
+  - **Look:** the same blue rise and ringed dot as a boost. A boost and a payoff on the same day are
+    one rise.
+    - The key reads "Boost added", "Debt paid off" or "Boost or debt paid off", depending on what
+      the month has.
+    - Under the chart, after "Boosts", a line reads "Debt paid off +€90.00". It also goes in the
+      TalkBack sentence's first group.
+    - The other option was a separate colour with its own key.
+  - Supersedes the Q50 limit "The debt is today's…". Amends Q51 (the guide rises with each payoff
+    too) and Q57 (the guide ends at the debt still owed).
+- **The rule:**
+  - `SurplusLedger.paidOff(entries, month, zone)`: how much the debt (`owed`) fell on each day.
+    - It reads the merged entries that balances read, so a deleted category's debt counts as
+      Unallocated's.
+    - It starts from every close, whenever recorded, plus every other entry from before the month's
+      1st in the zone. Each later day's other entries then apply in turn, and each day on which
+      `owed` fell gets the fall.
+    - **A day on which the debt rose gets nothing.** That can only happen because a close recorded
+      later is counted first: a pocket is emptied by a move, then a close recorded afterwards
+      pushes it below zero. Such a rise stays in the start, so the start less the steps still ends
+      at today's debt.
+  - `BurnDownCalculator.of(…, paidOff)` puts each fall on a day the way boosts are put on days.
+    `BurnDown.debt` is now the debt the month started with: what is still owed plus everything paid
+    off since the 1st. `start` is `overallAvailable` less the boosts added and the debt paid off, so
+    the last day still ends at `overallLeft`.
+  - Only a month that carries debt gets payoffs: the open month under way with a budget.
+    `MonthSummaryCalculator.carriesDebt` was pulled out of `withDebt` for this. It's needed because
+    a month whose debt was paid off in full still carries debt, yet its summary shows zero debt.
+    Past and closed months carry none, as before.
+  - **Guide:** `available − expectedSpend(available + owed, d, N)`, with `owed` the debt still
+    owed on that day.
+    - `available + owed` is the budget before debt plus the boosts so far, which a payoff doesn't
+      change. So a payoff raises the guide by its whole amount (a boost raises it by boost ×
+      (N − d) / N), and the guide ends at −(debt still owed).
+    - Without debt it is the old formula to the cent. Once the debt is fully paid off, on today the
+      guide is again the Overview's pace guide.
+    - Ending above the guide's end now means the month itself came out ahead (budget and boosts
+      less spending), with no debt counted in.
+  - A one-off boost into Unallocated while it is in debt is both a diamond (Q60) and a step, for
+    the part of it that paid the debt off. That part changes the Overview's "left", so the line has
+    to move for it.
+- **Unchanged:** the Overview, the widget, the daily amount and the reopen rule. There is no
+  ledger, database, backup or settings change.
+- **Code:**
+  - `domain/surplus/Ledger.kt`: `SurplusLedger.paidOff`.
+  - `domain/calculation/MonthSummaryCalculator.kt`: `carriesDebt`.
+  - `domain/calculation/BurnDown.kt`:
+    - `BurnDownDay.paidOff`, `owed` and `rise` (boosts plus payoffs).
+    - `BurnDown.paidOff` and `owed`.
+    - `guide(available, owed, elapsed)`, with the shorthands `guide(elapsed)` (from the last day
+      shown) and `guide(day, elapsed)`.
+  - `SpendingHistoryViewModel`: it merges the ledger once and passes the payoffs for the month
+    that carries debt.
+  - `BurnDownChart.kt`: one rise per day for `rise`, the guide with `owed`, `burnDownPaidOff`,
+    `burnDownRiseKey`, and the TalkBack sentence. `SpendingHistoryScreen.kt`: the words line and the
+    key.
+  - New strings `burn_down_paid_off`, `burn_down_legend_paid_off` and
+    `burn_down_legend_boost_or_paid_off`. Their Latvian ("Parāds nomaksāts: %1$s", "Parāds
+    nomaksāts", "Papildinājums vai nomaksāts parāds") joins the translation awaiting the user's
+    read.
+  - Baseline Profiles: the burn-down classes aren't in either profile file; no edit.
+- **Verified:**
+  - 614 tests (15 new), three clean full runs:
+    - `BurnDownTest`:
+      - a payoff steps the line on its day, with the start naming the debt before it
+      - the guide rises by the whole payoff and ends at −owed
+      - a debt paid off in full still shows in the start, and the guide is then the Overview's
+      - a payoff from before the month is in the start; one dated after today counts on today
+      - a boost and a payoff on the same day are one rise
+    - `PaidOffTest` (new), for `SurplusLedger.paidOff`:
+      - a Pay off and a move into a pocket in debt, each counted for what it paid
+      - a one-off into Unallocated in debt, and a boost released into a pocket in debt
+      - a close recorded mid-month is carried in
+      - a deleted category's debt, paid off through Unallocated
+      - the reordered rise gets no step
+      - days are the zone's
+    - `SpendingHistoryViewModelTest`: a real `transferFromAll` on the clock's day. A closed month
+      gets no payoffs.
+    - `SpendingHistoryContentTest`: the words line, the TalkBack sentence and the three key labels.
+    - `ChartScaleTest`: the scale reaches only down to the debt still owed.
+  - Lint: 0 errors; its 2 warnings are the version notices.
+  - **Emulator** `Medium_Phone_API_37.0`, headless and `-read-only`, debug build, on 12 December.
+    Seed: a format 3 backup written by a temporary Robolectric test with a moving clock (deleted
+    afterwards), restored through Downloads.
+    - Budget: €1,000, with Food €600 and Fun €400.
+    - October closed on 2 November with Fun €80 over. November closed on 2 December, leaving Food
+      owing €50 and Fun €70.
+    - December so far:
+      - €200 of Food spending on the 3rd
+      - a €150 one-off on the 4th
+      - €60 of Fun spending on the 5th
+      - Fun's €70 paid off from all surplus on the 6th
+      - €150 of Food spending on the 8th
+      - a €30 Food boost from all surplus on the 9th
+      - €20 of Food's debt paid off on the 10th
+    - **Overview:** €590.00 left, €30.00 saved, €30.00 owed.
+    - **Burn-down:**
+      - It starts at €880 and drops on the 3rd. The diamond is on the 4th.
+      - A €70 rise on the 6th, where the dashed guide also steps up by the full €70. Then the boost's
+        dot on the 9th and the €20 payoff's dot on the 10th. The guide ends just below zero, at
+        −€30.
+      - The line ends at €590.
+      - The rises of €20 and €30 are mostly covered by their dots at this scale, as small boosts
+        already were.
+    - **Words:** "Started with €880.00, after €120.00 of debt", "Boosts +€30.00", "Debt paid off
+      +€90.00", the one-off line, "€590.00 left" and "At an even pace, €601.29 would be left by
+      today". The key reads "Boost or debt paid off". The TalkBack description reads "… · Boosts
+      +€30.00 · Debt paid off +€90.00. …".
+    - **Latvian, dark mode, font scale 1.5:** "Parāds nomaksāts: +90,00 €". The key "Papildinājums
+      vai nomaksāts parāds" wraps onto two lines in the `FlowRow`, and everything is readable.
+- **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets. No release build: no
+  new class needs a keep rule, and the history screen isn't profiled.
 
 ## Open questions
 

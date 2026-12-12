@@ -57,10 +57,11 @@ private fun dayLabelsHeight(): Dp {
 
 /**
  * The burn-down's scale: around zero, from the lowest point left to the most the month could spend.
- * The guide's end is in it too: with debt it ends below zero (Q57), and that is its lowest point.
+ * The guide's end is in it too: with debt still owed it ends below zero (Q57), and that is its
+ * lowest point.
  */
 internal fun burnDownScale(burnDown: BurnDown, unitMinor: Long): ChartScale {
-    val values = listOf(burnDown.start.minor, burnDown.guide(burnDown.available, burnDown.daysInMonth).minor) +
+    val values = listOf(burnDown.start.minor, burnDown.guide(burnDown.daysInMonth).minor) +
         burnDown.days.flatMap { listOf(it.available.minor, it.left.minor) } +
         burnDown.projection.orEmpty().flatMap { listOf(it.low.minor, it.high.minor) }
     return ChartScale.around(minOf(0L, values.min()), maxOf(0L, values.max()), unitMinor)
@@ -68,10 +69,10 @@ internal fun burnDownScale(burnDown: BurnDown, unitMinor: Long): ChartScale {
 
 /**
  * What is left of the month's budget, day by day (Q50–Q52): a line from what the month started
- * with, down with each day's spending and up on the day a boost was added, to today or the
- * month's end. Below zero it turns red. A one-off boost is a diamond on the day it was added, and
- * doesn't move the line (Q60). A dashed pace guide (Q51) runs to zero at the month's end,
- * or with debt to the debt carried in (Q57).
+ * with, down with each day's spending and up on the day a boost was added or debt was paid off
+ * (Q66, drawn the same), to today or the month's end. Below zero it turns red. A one-off boost is a
+ * diamond on the day it was added, and doesn't move the line (Q60). A dashed pace guide (Q51) runs
+ * to zero at the month's end, or with debt to the debt still owed (Q57).
  * In the month under way a dotted line and a shaded band carry on to where it will likely end (Q53).
  * The whole chart is one node for TalkBack, described by [description].
  */
@@ -107,30 +108,32 @@ internal fun BurnDownChart(
                         /** The end of [day]; day 0 is the month's start. */
                         fun x(day: Int): Float = inset + (size.width - 2 * inset) * day / days
 
-                        // The line: each boost a step up at the start of its day, then the day's spending.
+                        // The line: each day's boosts and pay-offs one step up at the start of the day,
+                        // then the day's spending.
                         val line = Path().apply { moveTo(x(0), g.y(burnDown.start.minor)) }
                         class Rise(val x: Float, val from: Float, val to: Float)
                         val rises = mutableListOf<Rise>()
                         // Q60: one-off boosts are marked where the line is as their day starts, below
                         // any boost added that day; the line itself doesn't move for them.
                         val oneOffs = mutableListOf<Offset>()
-                        // The guide: it rises with each boost and runs to zero at the month's end.
-                        val guide = Path().apply { moveTo(x(0), g.y(burnDown.guide(burnDown.start, 0).minor)) }
+                        // The guide: it rises with each boost and pay-off and runs to zero at the
+                        // month's end, or to the debt still owed.
+                        val guide = Path().apply { moveTo(x(0), g.y(burnDown.guide(burnDown.start, burnDown.debt, 0).minor)) }
                         var before = burnDown.start
                         for (day in burnDown.days) {
                             if (day.oneOffAdded.isPositive) oneOffs += Offset(x(day.day - 1), g.y(before.minor))
-                            if (day.boostAdded.isPositive) {
+                            if (day.rise.isPositive) {
                                 val from = g.y(before.minor)
-                                val to = g.y((before + day.boostAdded).minor)
+                                val to = g.y((before + day.rise).minor)
                                 line.lineTo(x(day.day - 1), to)
                                 rises += Rise(x(day.day - 1), from, to)
-                                guide.lineTo(x(day.day - 1), g.y(burnDown.guide(day.available, day.day - 1).minor))
+                                guide.lineTo(x(day.day - 1), g.y(burnDown.guide(day, day.day - 1).minor))
                             }
                             line.lineTo(x(day.day), g.y(day.left.minor))
-                            guide.lineTo(x(day.day), g.y(burnDown.guide(day.available, day.day).minor))
+                            guide.lineTo(x(day.day), g.y(burnDown.guide(day).minor))
                             before = day.left
                         }
-                        guide.lineTo(x(days), g.y(burnDown.guide(burnDown.available, days).minor))
+                        guide.lineTo(x(days), g.y(burnDown.guide(days).minor))
                         val end = Offset(x(burnDown.days.size), g.y(burnDown.left.minor))
                         val zero = g.y(0)
 
@@ -197,7 +200,10 @@ internal fun NoBurnDown(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Started with €1,000.00", the debt named when some came out of the month. */
+/**
+ * "Started with €1,000.00", the debt named when some came out of the month: all it started with,
+ * any paid off since included (Q66).
+ */
 @Composable
 internal fun burnDownStart(burnDown: BurnDown, money: MoneyFormatter): String =
     if (burnDown.debt.isPositive) stringResource(R.string.burn_down_started_after_debt, money.format(burnDown.start), money.format(burnDown.debt))
@@ -207,6 +213,24 @@ internal fun burnDownStart(burnDown: BurnDown, money: MoneyFormatter): String =
 @Composable
 internal fun burnDownBoosts(burnDown: BurnDown, money: MoneyFormatter): String? =
     if (burnDown.boostsAdded.isPositive) stringResource(R.string.burn_down_boosts, signed(burnDown.boostsAdded, money)) else null
+
+/** "Debt paid off +€120.00", or null when none was paid off during the month (Q66). */
+@Composable
+internal fun burnDownPaidOff(burnDown: BurnDown, money: MoneyFormatter): String? =
+    if (burnDown.paidOff.isPositive) stringResource(R.string.burn_down_paid_off, signed(burnDown.paidOff, money)) else null
+
+/** What the rise key says: boosts, pay-offs or both, whichever the month has; null with neither. */
+@Composable
+internal fun burnDownRiseKey(burnDown: BurnDown): String? {
+    val boosts = burnDown.boostsAdded.isPositive
+    val paidOff = burnDown.paidOff.isPositive
+    return when {
+        boosts && paidOff -> stringResource(R.string.burn_down_legend_boost_or_paid_off)
+        boosts -> stringResource(R.string.burn_down_legend_boost)
+        paidOff -> stringResource(R.string.burn_down_legend_paid_off)
+        else -> null
+    }
+}
 
 /** "One-off boosts +€200.00, in Unallocated surplus", or null when the month has none (Q60). */
 @Composable
@@ -221,12 +245,12 @@ internal fun burnDownLeft(burnDown: BurnDown, money: MoneyFormatter): String =
 
 /**
  * What the pace guide says for today, "over by" once it is below zero, as it can be with debt
- * (Q57). null once the whole month is shown, when it is zero or only the debt the start names.
+ * (Q57). null once the whole month is shown, when it is zero or only the debt still owed.
  */
 @Composable
 internal fun burnDownGuide(burnDown: BurnDown, money: MoneyFormatter): String? {
     if (burnDown.isComplete || burnDown.days.isEmpty()) return null
-    val guide = burnDown.guide(burnDown.available, burnDown.days.size)
+    val guide = burnDown.guide(burnDown.days.size)
     return if (guide.isNegative) stringResource(R.string.burn_down_guide_over, money.format(-guide))
     else stringResource(R.string.burn_down_guide, money.format(guide))
 }
@@ -249,12 +273,13 @@ internal fun burnDownLikelyRange(burnDown: BurnDown, money: MoneyFormatter): Str
 }
 
 /**
- * "November 2026 (so far): Started with €1,000.00 · Boosts +€50.00. One-off boosts +€200.00, in
- * Unallocated surplus. €310.00 left. At an even pace, …"
+ * "November 2026 (so far): Started with €1,000.00 · Boosts +€50.00 · Debt paid off +€20.00. One-off
+ * boosts +€200.00, in Unallocated surplus. €310.00 left. At an even pace, …"
  */
 @Composable
 internal fun burnDownDescription(burnDown: BurnDown, currentMonth: YearMonth, money: MoneyFormatter, locale: Locale): String {
-    val start = listOfNotNull(burnDownStart(burnDown, money), burnDownBoosts(burnDown, money)).joinToString(" · ")
+    val start = listOfNotNull(burnDownStart(burnDown, money), burnDownBoosts(burnDown, money), burnDownPaidOff(burnDown, money))
+        .joinToString(" · ")
     val parts = listOfNotNull(
         start, burnDownOneOffs(burnDown, money), burnDownLeft(burnDown, money), burnDownGuide(burnDown, money),
         burnDownLikely(burnDown, money), burnDownLikelyRange(burnDown, money),

@@ -136,8 +136,9 @@ sealed interface SpendingHistoryUiState {
 
 /**
  * Spending (Q35–Q38) and surplus (Q39–Q42) by month, the selected month's burn-down (Q50–Q52, its
- * one-off boosts marked, Q60) and the forecasts for the coming months (Q54–Q56), or without them
- * the coming months up to the last one-off boost (Q61), for the charts.
+ * one-off boosts marked, Q60, and stepping up when debt is paid off, Q66) and the forecasts for the
+ * coming months (Q54–Q56), or without them the coming months up to the last one-off boost (Q61),
+ * for the charts.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpendingHistoryViewModel(
@@ -195,7 +196,8 @@ class SpendingHistoryViewModel(
             // Debt comes out of the month under way as on the Overview (Q43), so its burn-down ends
             // at the Overview's "left". Balances count deleted categories' pockets as Unallocated.
             val deleted = all.filter { it.isDeleted }.map { it.id }.toSet()
-            val balances = SurplusLedger.balances(SurplusLedger.merged(ledger, deleted))
+            val merged = SurplusLedger.merged(ledger, deleted)
+            val balances = SurplusLedger.balances(merged)
             val today = LocalDate.now(clock)
             val dailyByMonth = daily.entries.groupBy({ YearMonth.from(it.key) }, { it.key to it.value })
             val boostsByMonth = boosts.groupBy { it.targetMonth }
@@ -222,9 +224,12 @@ class SpendingHistoryViewModel(
             val burnDowns = summaries.associate { summary ->
                 val month = summary.month
                 val carried = MonthSummaryCalculator.withDebt(summary, balances, YearMonth.from(today), closed)
+                // Q66: in the month that carries debt, each pay-off steps the line up on its day.
+                val carries = MonthSummaryCalculator.carriesDebt(summary, YearMonth.from(today), closed)
                 val burnDown = BurnDownCalculator.of(
                     carried, boostsByMonth[month].orEmpty(), dailyByMonth[month].orEmpty().toMap(), today, clock.zone,
                     oneOffs = oneOffsByMonth[month].orEmpty(),
+                    paidOff = if (carries) SurplusLedger.paidOff(merged, month, clock.zone) else emptyMap(),
                 )
                 val end = forecast?.monthEnd
                 month to if (burnDown != null && end != null) burnDown.withProjection(end) else burnDown
