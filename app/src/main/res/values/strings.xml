@@ -41,6 +41,7 @@
     <string name="categories_exceed_overall">Category budgets add up to %1$s, more than the overall budget of %2$s.</string>
     <string name="saved_surplus">Saved surplus</string>
     <string name="saved_surplus_hint">Unspent budget from closed months, plus one-off boosts. Not a bank balance.</string>
+    <string name="surplus_at_month_end">At the end of %1$s</string>
     <string name="debt">Debt</string>
     <string name="debt_hint">Overspending that saved surplus didn’t cover. It comes out of this month’s budget until it’s paid off. Spend less in that category, or pay it off from saved surplus.</string>
     <string name="debt_to_repay">Debt to repay</string>

@@ -331,9 +331,11 @@ private fun SurplusLegend(state: SpendingHistoryUiState.Ready, modifier: Modifie
         LegendKey(stringResource(R.string.history_legend_added)) { Swatch(colors.positive) }
         LegendKey(stringResource(R.string.history_legend_taken)) { Swatch(colors.negative) }
         // Every part of a month not closed yet is lighter, its one-off part included (Q62), and so is
-        // a forecast month's one-off part: its own part is hatched, keyed as a forecast below.
+        // a forecast month's one-off part: its own part is hatched, keyed as a forecast below. A
+        // one-off part is drawn only for what is left once the one-offs cover what the month took (Q64).
         val shown = state.surplus + state.later
-        if (shown.any { it.result != null && !it.isClosed } || state.forecast?.surplus.orEmpty().any { it.oneOffs.isPositive }) {
+        val forecastOneOffs = state.forecast?.surplus.orEmpty().any { hasOneOffPart(it.result?.expected, it.oneOffs) }
+        if (shown.any { it.result != null && !it.isClosed } || forecastOneOffs) {
             LegendKey(stringResource(R.string.history_legend_not_closed)) {
                 Box(
                     Modifier
@@ -343,7 +345,7 @@ private fun SurplusLegend(state: SpendingHistoryUiState.Ready, modifier: Modifie
                 )
             }
         }
-        if (shown.any { it.oneOffs.isPositive } || state.forecast?.surplus.orEmpty().any { it.oneOffs.isPositive }) {
+        if (shown.any { hasOneOffPart(it.result, it.oneOffs) } || forecastOneOffs) {
             LegendKey(stringResource(R.string.legend_one_off)) { Swatch(colors.oneOff) }
         }
         LegendKey(stringResource(R.string.history_legend_total)) { LineKey(lineColor, dotAt = 0.5f) }

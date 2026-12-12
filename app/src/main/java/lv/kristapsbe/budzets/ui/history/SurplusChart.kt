@@ -32,44 +32,60 @@ private val PartGap = 2.dp
 
 /**
  * The surplus chart's scale: around zero, reaching every month's result and running total, forecast
- * ones and their ranges included. Both parts of a split bar are reached too (Q60, Q62): the one-off
- * part above zero and, for a month whose own part is below zero, that part's end (result less
- * one-offs), which can lie well below the result.
+ * ones and their ranges included. A bar never goes past its result (Q64), however it is split.
  */
 internal fun surplusScale(months: List<MonthSurplus>, unitMinor: Long, forecast: ChartForecast? = null): ChartScale {
-    val values = months.flatMap { listOfNotNull(it.result?.minor, it.result?.minus(it.oneOffs)?.minor, it.runningTotal.minor, it.oneOffs.minor) } +
+    val values = months.flatMap { listOfNotNull(it.result?.minor, it.runningTotal.minor) } +
         forecast?.surplus.orEmpty().flatMap {
-            listOfNotNull(it.result?.low?.minor, it.result?.high?.minor, it.result?.expected?.minus(it.oneOffs)?.minor, it.runningTotal.minor, it.oneOffs.minor)
+            listOfNotNull(it.result?.low?.minor, it.result?.high?.minor, it.result?.expected?.minor, it.runningTotal.minor)
         } +
         listOfNotNull(forecast?.monthEnd?.result?.low?.minor, forecast?.monthEnd?.result?.high?.minor, forecast?.monthEnd?.runningTotal?.minor)
     return ChartScale.around(minOf(0L, values.minOrNull() ?: 0L), maxOf(0L, values.maxOrNull() ?: 0L), unitMinor)
 }
 
 /**
- * A month's bar in two parts (Q60): [own], what the month itself gave or took (its closing and its
- * boosts), and [oneOff], what one-off boosts added. [ownPositive] says which way [own] goes.
+ * How a month's bar for [result] is split (Q64), in minor units: [own], from zero, is what the month
+ * itself gave or took (its closing and its boosts) after its one-off boosts covered what they could,
+ * and [oneOff] is what is left of the one-offs, on top of it. The two always add up to the result,
+ * so the running total moves by exactly the bar. One-offs first cover anything the month took, so a
+ * month that took more than its one-offs gave is all [own], below zero, and [oneOff] is zero.
+ */
+internal data class SurplusBarParts(val own: Long, val oneOff: Long)
+
+internal fun surplusBarParts(result: Long, oneOffs: Long): SurplusBarParts {
+    if (result <= 0 || oneOffs <= 0) return SurplusBarParts(own = result, oneOff = 0)
+    val oneOff = minOf(oneOffs, result)
+    return SurplusBarParts(own = result - oneOff, oneOff = oneOff)
+}
+
+/** Whether a month's bar for [result] has a one-off part to draw (Q64). */
+internal fun hasOneOffPart(result: Money?, oneOffs: Money): Boolean =
+    result != null && surplusBarParts(result.minor, oneOffs.minor).oneOff > 0
+
+/**
+ * A month's bar in two parts (Q60, Q64): [own], what the month itself gave or took, and [oneOff],
+ * what is left of its one-off boosts. [ownPositive] says which way [own] goes.
  */
 private class SurplusBar(val own: Path?, val ownPositive: Boolean, val oneOff: Path?)
 
 /**
- * Month [index]'s bar for [result], with the part from [oneOffs] as a segment of its own: above the
- * own part, after a gap, when that is above zero; otherwise up from zero, the own part below it.
- * Only the end away from zero is rounded. Null when there is nothing to draw.
+ * Month [index]'s bar from zero to [result], split by [surplusBarParts]: the one-off part above
+ * the own part, after a gap, or from zero when the own part is nothing. Only the end away from zero
+ * is rounded. Null when there is nothing to draw.
  */
 private fun PlotGeometry.surplusBar(index: Int, result: Long, oneOffs: Long): SurplusBar? {
-    if (oneOffs <= 0) return if (result == 0L) null else SurplusBar(barFromZero(index, result), result > 0, null)
-    val own = result - oneOffs
+    val parts = surplusBarParts(result, oneOffs)
     return when {
-        own > 0 -> {
+        parts.oneOff == 0L -> if (result == 0L) null else SurplusBar(barFromZero(index, result), result > 0, null)
+        parts.own == 0L -> SurplusBar(null, ownPositive = true, oneOff = barFromZero(index, parts.oneOff))
+        else -> {
             val zero = y(0)
             val half = PartGap.toPx() / 2
             // Each part keeps at least a hairline, however small.
-            val split = minOf(y(own), zero - hairline - half)
+            val split = minOf(y(parts.own), zero - hairline - half)
             val top = minOf(y(result), split - half - hairline)
             SurplusBar(barPath(index, split + half, zero), ownPositive = true, oneOff = barPath(index, top, split - half, roundTop = true))
         }
-        own == 0L -> SurplusBar(null, ownPositive = true, oneOff = barFromZero(index, oneOffs))
-        else -> SurplusBar(barFromZero(index, own), ownPositive = false, oneOff = barFromZero(index, oneOffs))
     }
 }
 
@@ -84,9 +100,10 @@ private fun PlotGeometry.surplusBar(index: Int, result: Long, oneOffs: Long): Su
  * a dotted line. Without one, the coming months up to the last one-off boost follow (Q61), and the
  * total runs on through them.
  *
- * A month's one-off boosts are a segment of their own in [ChartColors.oneOff] (Q60). Like the rest
- * of the bar it is solid once the month is closed and light with an outline until then (Q62),
- * forecast months included, where it isn't hatched: the amount is known.
+ * A month's one-off boosts are a segment of their own in [ChartColors.oneOff] (Q60), once they have
+ * covered anything the month took (Q64): every bar runs from zero to its month's result. Like the
+ * rest of the bar the segment is solid once the month is closed and light with an outline until
+ * then (Q62), forecast months included, where it isn't hatched: the amount is known.
  */
 @Composable
 internal fun SurplusChart(

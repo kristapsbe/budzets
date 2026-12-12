@@ -34,6 +34,7 @@ import lv.kristapsbe.budzets.domain.model.Category
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.model.sumMoney
 import lv.kristapsbe.budzets.domain.surplus.ClosingSchedule
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
@@ -75,7 +76,10 @@ sealed interface OverviewUiState {
         val pace: Pace,
         val rows: List<CategoryRow>,
         val closeStatus: CloseStatus,
-        /** The surplus pockets above zero, added up. Debt is kept apart in [debt], not netted. */
+        /**
+         * The surplus pockets above zero, added up, as of [surplusAtEndOf] or today. Debt is kept
+         * apart in [debt], not netted.
+         */
         val savedSurplus: Money,
         val hasCategories: Boolean,
         /** Budgeted past months not closed yet, newest first (Q15 reminder). */
@@ -88,10 +92,16 @@ sealed interface OverviewUiState {
         /** What can be spent per day for the rest of the month (Q34); current month only. */
         val daily: DailyAllowance? = null,
         /**
-         * What the surplus pockets below zero owe in all (Q43). In the month under way, while it is
-         * open, [summary] already has it taken out; any other month's figures are without it.
+         * What the surplus pockets below zero owe in all (Q43), as of [surplusAtEndOf] or today. In
+         * the month under way, while it is open, [summary] already has it taken out; any other
+         * month's figures are without it.
          */
         val debt: Money = Money.ZERO,
+        /**
+         * For a closed month, the month whose end [savedSurplus] and [debt] show (Q63); null when
+         * they are today's, as for every month that isn't closed.
+         */
+        val surplusAtEndOf: YearMonth? = null,
     ) : OverviewUiState {
 
         /** Asked of the budget before debt: debt as large as the budget is "over", not "no budget". */
@@ -168,15 +178,18 @@ class OverviewViewModel(
             val balances = SurplusLedger.balances(SurplusLedger.merged(ledger, deleted))
             // Q43: debt comes out of the month under way; every other month reads as it was.
             val summary = MonthSummaryCalculator.withDebt(plain, balances, current, closed)
+            // Q63: a closed month's surplus card shows its own end; any other month shows today.
+            val isClosed = month in closed
+            val shown = if (isClosed) monthEndBalances(ledger, month, allCategories) else balances
             OverviewUiState.Ready(
                 month = month,
                 isCurrentMonth = month == current,
                 currency = currency,
                 summary = summary,
                 pace = PaceCalculator.pace(summary, today),
-                rows = rows(month, summary, allCategories, isClosed = month in closed),
+                rows = rows(month, summary, allCategories, isClosed = isClosed),
                 closeStatus = status,
-                savedSurplus = SurplusLedger.saved(balances),
+                savedSurplus = SurplusLedger.saved(shown),
                 hasCategories = allCategories.any { !it.isDeleted },
                 unclosedPastMonths = ClosingSchedule.unclosedBudgetedPastMonths(
                     configs, allCategories.map { it.toRef() }, closed, current,
@@ -185,9 +198,21 @@ class OverviewViewModel(
                 backupReminder = backupReminder,
                 oneOffTotal = oneOffTotal,
                 daily = PaceCalculator.dailyAllowance(summary, today, byDay[today] ?: Money.ZERO),
-                debt = SurplusLedger.owed(balances),
+                debt = SurplusLedger.owed(shown),
+                surplusAtEndOf = month.takeIf { isClosed },
             ) as OverviewUiState
         }.catch { emit(OverviewUiState.Error(it.message)) }
+
+    /**
+     * The pockets at the end of [month] (Q63). A category deleted since then was a pocket of its
+     * own at the time, so only those deleted by the month's last day merge into Unallocated.
+     */
+    private fun monthEndBalances(ledger: List<LedgerEntry>, month: YearMonth, all: List<Category>): Map<SurplusPocket, Money> {
+        val zone = clock.zone
+        val lastDay = month.atEndOfMonth()
+        val deletedBy = all.filter { c -> c.deletedAt?.let { it.atZone(zone).toLocalDate() <= lastDay } == true }.map { it.id }.toSet()
+        return SurplusLedger.balances(SurplusLedger.merged(SurplusLedger.atEndOf(ledger, month, zone), deletedBy))
+    }
 
     /**
      * Categories active in [month] (in display order, even with no amount set), followed by any

@@ -171,13 +171,20 @@ class OverviewViewModelTest : ViewModelTest() {
         assertEquals(eur(180), april.pace.expectedSpend) // €360 over 15 of 30 days
         assertEquals(eur(21, 25), april.daily!!.perDay) // €340 left at the start of the 15th, over 16 days
 
-        // The closed month before and the month after read as they are; what's owed is still reported.
+        assertNull(april.surplusAtEndOf) // open: today's figures
+
+        // The closed month before and the month after read as they are; what's owed is still reported,
+        // for March as it stood at its end (Q63).
         vm.previousMonth()
         val march = awaitReady { it.month == ym("2026-03") }
         assertEquals(Money.ZERO, march.summary.debt)
         assertEquals(eur(40), march.debt)
+        assertEquals(ym("2026-03"), march.surplusAtEndOf)
         vm.nextMonth(); vm.nextMonth()
-        assertEquals(Money.ZERO, awaitReady { it.month == ym("2026-05") }.summary.debt)
+        val may = awaitReady { it.month == ym("2026-05") }
+        assertEquals(Money.ZERO, may.summary.debt)
+        assertEquals(eur(40), may.debt)
+        assertNull(may.surplusAtEndOf)
 
         // Paying it off from Food's surplus gives April its whole budget back.
         vm.goToCurrentMonth()
@@ -185,6 +192,34 @@ class OverviewViewModelTest : ViewModelTest() {
         val paid = awaitReady { it.month == ym("2026-04") && it.debt.isZero }
         assertEquals(eur(400), paid.summary.overallAvailable)
         assertEquals(eur(10), paid.savedSurplus)
+
+        // Paid in April, so March still ended in debt (Q63).
+        vm.previousMonth()
+        val marchAfter = awaitReady { it.month == ym("2026-03") }
+        assertEquals(eur(40), marchAfter.debt)
+        assertEquals(eur(50), marchAfter.savedSurplus)
+    }
+
+    @Test
+    fun `a closed month's surplus card counts a category deleted since as a pocket of its own (Q63)`() = runTest {
+        val food = categories.create("Food")
+        val old = categories.create("Old")
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 30_000), ym("2026-03"))
+        expenses.add(eur(250), food.id, LocalDate.of(2026, 3, 5)) // €50 saved
+        expenses.add(eur(25), old.id, LocalDate.of(2026, 3, 6)) // no amount set, so all of it is over
+        surplus.addOneOff(ym("2026-03"), eur(10)).ok() // into Unallocated
+        surplus.closeMonth(ym("2026-03")).ok()
+        surplus.deleteCategory(old.id) // on 15 April
+
+        // Today Old's −€25 has merged into Unallocated's €10.
+        val april = awaitReady { it.debt == eur(15) }
+        assertEquals(eur(50), april.savedSurplus)
+
+        // At the end of March, Old was still a pocket of its own.
+        vm.previousMonth()
+        val march = awaitReady { it.month == ym("2026-03") }
+        assertEquals(eur(25), march.debt)
+        assertEquals(eur(60), march.savedSurplus)
     }
 
     @Test

@@ -1714,7 +1714,8 @@ from how a debug build runs its first frame, and a release build stays far below
     red, next to a card that says the month has no budget.
   - Saved surplus (pockets above zero) and debt (pockets below) are shown side by side on the
     Overview, the Surplus tab and the widget, never netted. The surplus chart's running total is
-    still the net.
+    still the net. *Amended on 2026-12-12 by Q63:* a closed month's Overview page shows both as
+    they stood at that month's end; every other month, and the Surplus tab and widget, show today.
   - "Debt" is used for a balance below zero. What a month took from a pocket in the review reads
     "overspent", because it's debt only if the pocket ends below zero. The review says which:
     "Pays off its €40.00 debt", "Pays off €25.00 of its debt; €15.00 is still owed", "Leaves it
@@ -2681,11 +2682,14 @@ from how a debug build runs its first frame, and a release build stays far below
       gap. Only the end away from zero is rounded.
     - Own part below zero (a month that took more than the one-off gave, or a later month with only
       a boost): the own part goes down as before, and the one-off segment rises from zero.
+      *Superseded on 2026-12-12 by Q64:* the one-offs first cover what the month took, and every bar
+      runs from zero to its result.
     - The one-off segment is always solid, closed month or not, forecast or not: the money is in the
       surplus already. *Superseded on 2026-12-12 by Q62:* it is lighter, with an outline, until its
       month is closed.
     - The scale reaches the one-off segment too. *It missed the own part's end below zero; fixed on
-      2026-12-12.*
+      2026-12-12.* *Since Q64 (same day) a bar never goes past its result, so the scale reaches
+      only results and totals.*
     - "Not closed yet" is keyed only when there is a lighter part to explain. A month whose result is
       all one-off has none. *Since Q62 every month not closed yet has a lighter part.*
   - **Forecast months** get the same segment on their hatched bar. `SurplusProjection.oneOffs` is
@@ -2790,6 +2794,7 @@ from how a debug build runs its first frame, and a release build stays far below
 - **Changes:**
   - `surplusScale` also reaches `result − oneOffs` for real and later months, and
     `expected − oneOffs` for forecast months. That equals the result when there are no one-offs.
+    *Superseded later the same day by Q64:* with net bars the scale no longer needs either.
   - `SurplusChart` draws both parts of a real or later month's bar with one local `drawPart`
     (solid, or lighter with an outline). A forecast month's one-off part uses it as not closed.
   - `SurplusLegend` keys "Not closed yet" whenever a shown month has a result and isn't closed, or a
@@ -2832,6 +2837,107 @@ from how a debug build runs its first frame, and a release build stays far below
       the lighter €500 segment sits on top, and the gap between the two outlines shows.
   - **R8 release build** with a throwaway key, the first seed restored: the same chart, and nothing
     in the crash log.
+- **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets.
+
+## Month-end surplus on the Overview, net surplus bars (2026-12-12)
+
+- **Reported:**
+  - The "Saved surplus / Debt" card on each Overview month page showed today's figures, whatever
+    month was on screen. The owner wants a closed month's debt as it was at the end of that month,
+    and today's figures for a month that isn't closed.
+  - In the surplus chart, the one month the owner had closed had a one-off boost. Its red part went
+    down by the whole amount the month took and its green part rose from zero (Q60), so the running
+    total ended above the bottom of the red. The one-off didn't seem to reduce the red at all.
+- **Q63 Saved surplus on a closed month's card** (the recommended option): it shows the month's end
+  too, like the debt. A line under the figures says "At the end of November 2026". The other option
+  was the debt alone, with saved surplus still today's.
+- **Q64 A month with one-offs whose own part is below zero** (the recommended option): a net bar.
+  - Every bar runs from zero to the month's result, so the line always moves by exactly the bar.
+  - The one-offs first cover what the month took (its closing and its boosts), and only what is left
+    of them is the green segment.
+  - A month that took more than its one-offs gave is a red bar down to its result. Its one-offs are
+    named only in the breakdown's words (and by the burn-down's diamond, Q60).
+  - Supersedes Q60's rule for an own part below zero, and Q62's change to `surplusScale` for it.
+  - The other option kept the net bar but also drew the covered part of the one-off pale green past
+    the red's end.
+- **What "the end of the month" counts** (`SurplusLedger.atEndOf`):
+  - Everything that belongs to the month or an earlier one, whenever it was recorded: closes by
+    `sourceMonth`, and boosts and one-offs by `targetMonth`, as `SurplusHistory` counts them. So a
+    close posted on 2 December counts for November. A boost for November added in December, before
+    November was closed, counts too, as the smaller close it made does.
+  - Anything else recorded by the month's last day, in the clock's zone: transfers, and boosts and
+    one-offs for later months. A close of a later month never counts, even an early one.
+  - So a pay-off made after the month ended is the next month's, even before the month was closed.
+  - Money that came in later to cover a month shows as debt at that month's end. For example, a
+    December one-off spent on a boost for November leaves Unallocated below zero at November's end.
+    The card shows totals, and the total is right: November ended that much short.
+  - A category deleted after the month was a pocket of its own then, so only categories deleted by
+    the month's last day merge into Unallocated for it.
+  - A month that isn't closed, the current one included, shows today's balances as before. So does a
+    later month. The Surplus tab and the widget are unchanged.
+  - Only the card changes. The month's figures still take debt out of the open month under way
+    only (Q43), from today's balances.
+- **No ledger, database, backup or settings change.** The reopen rule is untouched.
+- **Code:**
+  - `SurplusLedger.atEndOf(entries, month, zone)` in `domain/surplus/Ledger.kt`.
+  - `OverviewViewModel.monthEndBalances` and `OverviewUiState.Ready.surplusAtEndOf`.
+    `SurplusShortcut` takes it and shows `surplus_at_month_end`.
+  - `surplusBarParts` / `SurplusBarParts` and `hasOneOffPart` in `SurplusChart.kt`. `surplusBar`
+    lost its branch where the one-off rose from zero. `surplusScale` reaches results, totals and
+    forecast ranges only.
+  - `SurplusLegend` keys "One-off boost" only when a drawn bar has a one-off part, so the key never
+    names a colour the chart doesn't show. The forecast clause of "Not closed yet" follows it.
+  - String `surplus_at_month_end`: "At the end of %1$s". Latvian "Mēneša beigās (%1$s)", which
+    avoids declining the month. It joins the translation awaiting the owner's read.
+  - Baseline Profiles: `OverviewUiState$Ready`'s two constructors and `SurplusShortcut` with its
+    lambda were hand-edited in both files, from `javap -p -s`.
+    - Seen while checking: the profile's `ComposableSingletons$OverviewScreenKt` lambdas have names
+      today's compiler doesn't produce (other hashes, and no `_` before `$lambda`). `main` compiles
+      to the same names as this branch, so they were stale before. Left alone; a regeneration would
+      fix them.
+- **Verified:**
+  - 598 tests (12 new, 2 reversed):
+    - `MonthEndLedgerTest` +4 (new):
+      - a close posted after the month counts; a re-close in a later month counts; an early close
+        of the next month doesn't
+      - a pay-off on the 30th counts; one just after midnight on the 1st in Riga doesn't (still
+        30 November in UTC); the next month sees it paid
+      - a boost for the month added after it ended
+      - a one-off for a later month counts once added, and its removal doesn't; a one-off added in
+        December for November does; one for December doesn't
+    - `SurplusBarTest` +5 (new): stacked, partly covered, more than covered, no one-off, nothing.
+    - `ChartScaleTest`: the two Q62 tests are reversed. A net bar's scale stops at its result, and a
+      forecast month's at its range, not its one-offs.
+    - `OverviewViewModelTest` +1 and more assertions:
+      - March, closed, keeps its €40 debt and €50 saved after April's pay-off; April reads today
+      - `surplusAtEndOf` is set for a closed month only, and May reads today's €40
+      - new: a category deleted since the month is still a pocket of its own at the month's end
+    - `OverviewContentTest` +1: the "At the end of April 2026" line on a closed month's card, and
+      none on an open month's.
+    - `SpendingHistoryContentTest` +1: a closed month that nets −€100 with a €200 one-off has no
+      "One-off boost" key, and its breakdown still lists the closing and the one-off.
+  - The full suite ran three times clean. Lint: 0 errors; its 2 warnings are the version notices.
+  - **Emulator** `Medium_Phone_API_37.0`, `-read-only`, debug build. Seed: a format 3 backup written
+    by a temporary Robolectric test with a moving clock (deleted afterwards), restored through
+    Downloads.
+    - October: Food +€50 and Fun −€40, closed on 2 November.
+    - November: a €200 one-off on the 5th, Fun's debt paid from all surplus on the 20th, Food €250
+      over. Closed on 2 December.
+    - December: €160 of Food's debt paid on the 5th, €130 spent by the 9th.
+  - **`main` on the seed** shows both reports:
+    - November's card shows today's €0.00 saved and €40.00 debt.
+    - November's bar is red down to −€250 and green up to +€200, with the total at −€40.
+  - **This branch on the seed:**
+    - November's card reads €160.00 saved and €200.00 debt, "At the end of November 2026".
+    - October's reads €50.00 and €40.00, at its end.
+    - December and January read today's €0.00 and €40.00, without the line.
+    - November's bar is red down to −€50, and the total steps from €10 to −€40. The scale runs from
+      −€100 to €300. There is no "One-off boost" key, and the breakdown still lists "Closing the
+      month: −€250.00" and "One-off boosts: +€200.00".
+    - Dark mode and Latvian at font scale 1.5: "Mēneša beigās (Novembris 2026)" fits on one line,
+      and the chart reads the same.
+  - **R8 release build** with a throwaway key (keystore and `keystore.properties` deleted
+    afterwards), the seed restored: the same card and chart, and nothing in the crash log.
 - **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets.
 
 ## Open questions
