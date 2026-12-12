@@ -182,6 +182,25 @@ internal fun DrawScope.drawRingedDot(center: Offset, color: Color, ringColor: Co
     else drawCircle(color, radius = dot, center = center)
 }
 
+/** A diamond around [center] reaching [half] from it in each direction. */
+internal fun diamondPath(center: Offset, half: Float): Path = Path().apply {
+    moveTo(center.x, center.y - half)
+    lineTo(center.x + half, center.y)
+    lineTo(center.x, center.y + half)
+    lineTo(center.x - half, center.y)
+    close()
+}
+
+/**
+ * A one-off boost's mark (Q60): a diamond 10 dp across in a 2 dp ring of [ringColor], so it differs
+ * from a boost's round dot by shape as well as colour.
+ */
+internal fun DrawScope.drawRingedDiamond(center: Offset, color: Color, ringColor: Color) {
+    val half = 5.dp.toPx()
+    drawPath(diamondPath(center, half + 2.8.dp.toPx()), ringColor) // 2 dp across the slanted edges
+    drawPath(diamondPath(center, half), color)
+}
+
 /** Dots, for a forecast line: on this screen dashes mean "budget". Draw with a round cap. */
 internal fun Density.forecastDots(): PathEffect = PathEffect.dashPathEffect(floatArrayOf(0.01f, 4.dp.toPx()))
 

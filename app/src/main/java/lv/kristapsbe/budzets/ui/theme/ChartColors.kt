@@ -19,6 +19,13 @@ class ChartColors(
     val positive: Color,
     /** Below zero: the warm pole. */
     val negative: Color,
+    /**
+     * A one-off boost, money from outside the budget (Q60): the palette's green, which keeps 3:1
+     * on both surfaces and stays apart from [positive] and [negative] (checked with the dataviz
+     * validator; against [negative] it is in the 6–8 colour-blind band in light, so one-off marks
+     * also differ by shape or a gap, and are named in words).
+     */
+    val oneOff: Color,
 ) {
     /** The colour for palette [slot]; -1 (the folded categories) and anything past the end get [other]. */
     operator fun get(slot: Int): Color = series.getOrNull(slot) ?: other
@@ -38,6 +45,7 @@ class ChartColors(
             other = Color(0xFF898781),
             positive = Color(0xFF2A78D6),
             negative = Color(0xFFE34948),
+            oneOff = Color(0xFF008300),
         )
         val Dark = ChartColors(
             listOf(
@@ -53,6 +61,7 @@ class ChartColors(
             other = Color(0xFF898781),
             positive = Color(0xFF3987E5),
             negative = Color(0xFFE66767),
+            oneOff = Color(0xFF008300),
         )
     }
 }

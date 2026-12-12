@@ -38,8 +38,16 @@ class MoveAndBoostViewModelTest : ViewModelTest() {
     private fun move(vararg args: Pair<String, Any?>, handle: SavedStateHandle = SavedStateHandle(mapOf(*args))) =
         MoveSurplusViewModel(handle, surplus, categories, settings, clock, decimalSeparator = '.')
 
-    private fun boost(vararg args: Pair<String, Any?>) =
-        BoostViewModel(SavedStateHandle(mapOf(*args)), surplus, budgets, categories, settings, clock, decimalSeparator = '.')
+    private fun boost(vararg args: Pair<String, Any?>, handle: SavedStateHandle = SavedStateHandle(mapOf(*args))) =
+        BoostViewModel(handle, surplus, budgets, categories, settings, clock, decimalSeparator = '.')
+
+    /** On top of [setUp]: 25 in Unallocated, and Fun given 50 for April with [funSpent] spent. */
+    private suspend fun setUpOverspentFun(funSpent: Long = 80) {
+        setUp()
+        surplus.addOneOff(ym("2026-04"), eur(25)).ok()
+        budgets.setTarget(BudgetScope.Category(fun_.id), BudgetTarget(monthlyMinor = 5_000), ym("2026-04"))
+        expenses.add(eur(funSpent), fun_.id, LocalDate.of(2026, 4, 2))
+    }
 
     private suspend fun MoveSurplusViewModel.awaitEditing(p: (MoveSurplusState.Editing) -> Boolean = { true }) =
         awaitValue({ state }) { it is MoveSurplusState.Editing && p(it) } as MoveSurplusState.Editing
@@ -288,5 +296,84 @@ class MoveAndBoostViewModelTest : ViewModelTest() {
         val vm = boost()
         vm.nextMonth()
         assertFalse(funPocket in vm.awaitEditing { it.month == ym("2026-05") }.destinations.map { it.label.pocket })
+    }
+
+    @Test
+    fun `boosting an overspent category takes from all saved surplus and fills in what it is over by`() = runTest {
+        setUpOverspentFun()
+        val vm = boost("categoryId" to fun_.id.value)
+        val state = vm.awaitEditing()
+        assertEquals(BoostForm(fun_.id, null, "30.00", "", fromAll = true), state.form)
+        assertEquals(eur(125), state.allSurplus)
+        assertEquals(eur(125), state.available)
+        assertFalse(state.missingSource)
+        // Fun has nothing saved, so Unallocated gives first, then Food.
+        assertEquals(
+            listOf(SurplusPocket.Unallocated to eur(25), foodPocket to eur(5)),
+            state.draw.map { it.label.pocket to it.balance },
+        )
+
+        vm.save()
+        awaitValue({ vm.state }) { it == BoostState.Done }
+        val saved = surplus.boosts.first()
+        assertEquals(mapOf(SurplusPocket.Unallocated to eur(25), foodPocket to eur(5)), saved.associate { it.source to it.amount })
+        assertEquals(setOf(fun_.id), saved.map { it.destination }.toSet())
+        val april = budgets.loadMonthSummary(ym("2026-04")).categories.getValue(fun_.id)
+        assertEquals(eur(30), april.boost)
+        assertEquals(eur(0), april.left)
+    }
+
+    @Test
+    fun `the amount filled in is at most what is saved, and nothing when the category isn't over`() = runTest {
+        setUpOverspentFun(funSpent = 300)
+        assertEquals("125.00", boost("categoryId" to fun_.id.value).awaitEditing().form.amountText)
+        // Food is not over: nothing to fill in.
+        assertEquals("", boost("categoryId" to food.id.value).awaitEditing().form.amountText)
+        // A later month isn't over yet either.
+        assertEquals("", boost("categoryId" to fun_.id.value, "month" to "2026-05").awaitEditing().form.amountText)
+    }
+
+    @Test
+    fun `a boost from all saved surplus takes the category's own first`() = runTest {
+        setUpOverspentFun()
+        val vm = boost("categoryId" to food.id.value)
+        assertTrue(vm.awaitEditing().form.fromAll)
+        vm.onAmountChange("110")
+        val state = vm.awaitEditing { it.draw.isNotEmpty() }
+        assertEquals(listOf(foodPocket to eur(100), SurplusPocket.Unallocated to eur(10)), state.draw.map { it.label.pocket to it.balance })
+
+        vm.onAmountChange("126")
+        assertEquals(eur(125), vm.awaitEditing { it.amount == eur(126) }.exceedsAvailable)
+    }
+
+    @Test
+    fun `all saved surplus is offered for a boost only when more than one pocket has some, and a pocket can still be chosen`() = runTest {
+        setUp()
+        val single = boost().awaitEditing()
+        assertNull(single.allSurplus)
+        assertFalse(single.form.fromAll)
+
+        surplus.addOneOff(ym("2026-04"), eur(25)).ok()
+        // From the Surplus tab, with no category, "All" is offered but not chosen.
+        val vm = boost()
+        val general = vm.awaitEditing { it.allSurplus != null }
+        assertFalse(general.form.fromAll)
+        assertNull(general.form.source)
+
+        vm.selectAll()
+        assertTrue(vm.awaitEditing { it.form.fromAll }.form.fromAll)
+        vm.selectSource(foodPocket)
+        val picked = vm.awaitEditing { !it.form.fromAll }
+        assertEquals(foodPocket, picked.form.source)
+        assertEquals(eur(100), picked.available)
+    }
+
+    @Test
+    fun `a boost taking from all saved surplus survives process death`() = runTest {
+        setUpOverspentFun()
+        val handle = SavedStateHandle(mapOf("categoryId" to fun_.id.value))
+        boost(handle = handle).awaitEditing()
+        val restored = boost(handle = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
+        assertEquals(BoostForm(fun_.id, null, "30.00", "", fromAll = true), restored.awaitEditing().form)
     }
 }

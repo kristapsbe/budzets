@@ -407,7 +407,10 @@ Primary screen and default destination.
     burn-down of the selected month's budget, day by day, rising when
     a boost is added, with an even-pace guide line. Q54–Q56, same
     day: forecasts for the next 12 months on all three charts, per
-    category on the spending chart.)
+    category on the spending chart. Q60–Q61, 2026-12-11: one-off
+    boosts are marked on the burn-down and drawn as their own segment
+    of a month's surplus bar; without a forecast, the charts run on to
+    the last later month with a one-off boost.)
 
 ### 7.2 Add/edit expense
 

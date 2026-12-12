@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import lv.kristapsbe.budzets.data.repository.SurplusRepository
+import lv.kristapsbe.budzets.domain.calculation.CategorySummary
+import lv.kristapsbe.budzets.domain.calculation.MonthSummaryCalculator
 import lv.kristapsbe.budzets.domain.err
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
@@ -161,6 +163,67 @@ class SurplusRepositoryTest : DbTest() {
         assertEquals(eur(0), budgets.loadMonthSummary(april).totalBoosts)
         assertEquals(listOf(BoostStatus.RELEASED), surplus.boosts.first().map { it.status })
         assertEquals(SurplusError.AlreadyReleased, surplus.releaseBoost(boost.id).err())
+    }
+
+    /** April's food row as the Overview sees it, debt taken out (Q43). */
+    private suspend fun aprilFood(): CategorySummary =
+        MonthSummaryCalculator.withDebt(budgets.loadMonthSummary(april), surplus.balances.first(), april, surplus.closedMonths.first())
+            .categories.getValue(food.id)
+
+    @Test
+    fun `paying off a debt, then boosting from all surplus, covers this month's overspend`() = runTest {
+        // March closes with food 40 over its 310, so food owes 40. A one-off puts 100 in Unallocated.
+        food = categories.create("Food")
+        travel = categories.create("Travel")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(dailyMinor = 1_000), march)
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(dailyMinor = 1_000), march)
+        expenses.add(eur(350), food.id, LocalDate.of(2026, 3, 10))
+        surplus.closeMonth(march).ok()
+        surplus.addOneOff(april, eur(100)).ok()
+        // April: food has 300 and has spent 330.
+        expenses.add(eur(330), food.id, LocalDate.of(2026, 4, 10))
+        assertEquals(eur(-70), aprilFood().left)
+
+        surplus.transferFromAll(SurplusPocket.Category(food.id), eur(40)).ok()
+        assertEquals(eur(-30), aprilFood().left)
+
+        // Add surplus sets money aside for food; this month's figures don't change (Q46).
+        surplus.transferFromAll(SurplusPocket.Category(food.id), eur(10)).ok()
+        assertEquals(eur(-30), aprilFood().left)
+
+        // A boost does (Q58): food's own 10 first, then 20 from Unallocated (Q59).
+        val boosts = surplus.allocateBoostFromAll(food.id, april, eur(30), "over").ok()
+        assertEquals(listOf(SurplusPocket.Category(food.id), SurplusPocket.Unallocated), boosts.map { it.source })
+        assertEquals(listOf(eur(10), eur(20)), boosts.map { it.amount })
+        assertEquals(boosts.toSet(), surplus.boosts.first().toSet())
+        val row = aprilFood()
+        assertEquals(eur(30), row.boost)
+        assertEquals(eur(0), row.left)
+        assertFalse(row.isOver)
+        assertEquals(eur(0), balance(SurplusPocket.Category(food.id)))
+        assertEquals(eur(30), balance(SurplusPocket.Unallocated))
+
+        // Each is an ordinary boost: releasing one returns only its own part.
+        surplus.releaseBoost(boosts[1].id).ok()
+        assertEquals(eur(50), balance(SurplusPocket.Unallocated))
+        assertEquals(eur(10), aprilFood().boost)
+    }
+
+    @Test
+    fun `a boost from all surplus is refused when there isn't enough, and a failure half-way leaves no rows`() = runTest {
+        seedMarch()
+        surplus.closeMonth(march).ok()
+        surplus.addOneOff(april, eur(25)).ok()
+        assertEquals(SurplusError.InsufficientSurplus(eur(125)), surplus.allocateBoostFromAll(travel.id, april, eur(126)).err())
+        assertEquals(SurplusError.MonthInPast, surplus.allocateBoostFromAll(travel.id, march, eur(1)).err())
+
+        val broken = SurplusRepository(db, budgets, clock) { "duplicate-id" }
+        assertThrows(SQLiteConstraintException::class.java) {
+            runBlocking { broken.allocateBoostFromAll(travel.id, april, eur(110)) }
+        }
+        assertEquals(2, surplus.ledger.first().size)
+        assertEquals(emptyList<Any>(), surplus.boosts.first())
+        assertEquals(eur(25), balance(SurplusPocket.Unallocated))
     }
 
     @Test

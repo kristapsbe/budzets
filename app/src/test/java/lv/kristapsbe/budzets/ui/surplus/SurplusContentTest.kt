@@ -137,6 +137,34 @@ class SurplusContentTest {
     }
 
     @Test
+    fun `boost editor offers all the saved surplus and says which pockets give`() {
+        var all = 0
+        val editing = BoostState.Editing(
+            currency = CurrencySpec.DEFAULT,
+            form = BoostForm(CategoryId("food"), null, "30", fromAll = true),
+            month = ym("2026-04"),
+            isCurrentMonth = true,
+            monthClosed = false,
+            destinations = listOf(PocketChoice(food, eur(10)), PocketChoice(fun_, eur(0))),
+            sources = listOf(PocketChoice(food, eur(10)), PocketChoice(unallocated, eur(450))),
+            currentBudget = eur(300),
+            amount = eur(30),
+            amountError = null,
+            exceedsAvailable = null,
+            missingDestination = false,
+            missingSource = false,
+            allSurplus = eur(460),
+            draw = listOf(PocketChoice(food, eur(10)), PocketChoice(unallocated, eur(20))),
+        )
+        compose.setContent { BudzetsTheme { BoostContent(editing, BoostActions(onSourceAll = { all++ })) } }
+        compose.onNodeWithText("All saved surplus · €460.00").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, all)
+        compose.onNodeWithText("All (€460.00)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Taken from: Food €10.00 · Unallocated €20.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Budget for Food in April 2026: €300.00 + €30.00 = €330.00").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun `move editor reports what's typed`() {
         var typed = ""
         val editing = MoveSurplusState.Editing(

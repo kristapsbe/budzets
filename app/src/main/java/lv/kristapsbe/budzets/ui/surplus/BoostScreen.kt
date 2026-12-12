@@ -53,6 +53,7 @@ fun BoostScreen(
             onCurrentMonth = viewModel::goToCurrentMonth,
             onDestination = viewModel::selectDestination,
             onSource = viewModel::selectSource,
+            onSourceAll = viewModel::selectAll,
             onAmountChange = viewModel::onAmountChange,
             onAll = viewModel::useAll,
             onNoteChange = viewModel::onNoteChange,
@@ -68,6 +69,7 @@ data class BoostActions(
     val onCurrentMonth: () -> Unit = {},
     val onDestination: (CategoryId) -> Unit = {},
     val onSource: (SurplusPocket) -> Unit = {},
+    val onSourceAll: () -> Unit = {},
     val onAmountChange: (String) -> Unit = {},
     val onAll: () -> Unit = {},
     val onNoteChange: (String) -> Unit = {},
@@ -121,7 +123,17 @@ fun BoostContent(state: BoostState, actions: BoostActions) {
             }
             FormSection(stringResource(R.string.boost_from_pocket), stringResource(R.string.error_choose_pocket).takeIf { editing.missingSource }) {
                 if (editing.sources.isEmpty()) Text(stringResource(R.string.no_surplus_to_use))
-                PocketChips(editing.sources, editing.form.source, money, showBalance = true, onSelect = actions.onSource)
+                val all = editing.allSurplus
+                PocketChips(
+                    editing.sources,
+                    editing.form.source,
+                    money,
+                    showBalance = true,
+                    onSelect = actions.onSource,
+                    leading = all?.let {
+                        { CheckChip(stringResource(R.string.move_from_all, money.format(it)), editing.form.fromAll, actions.onSourceAll) }
+                    },
+                )
             }
             AmountWithAll(
                 value = editing.form.amountText,
@@ -134,6 +146,17 @@ fun BoostContent(state: BoostState, actions: BoostActions) {
                 onAll = actions.onAll,
                 onDone = actions.onSave,
             )
+            if (editing.draw.isNotEmpty()) {
+                // Which pockets give how much, so taking from several isn't a surprise (Q59).
+                Text(
+                    stringResource(
+                        R.string.move_taken_from,
+                        editing.draw.map { it.label.text() + " " + money.format(it.balance) }.joinToString(" · "),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             val destinationName = editing.destinations.firstOrNull { (it.label.pocket as? SurplusPocket.Category)?.id == editing.form.destination }?.label?.text()
             val before = editing.currentBudget
             val amount = editing.amount

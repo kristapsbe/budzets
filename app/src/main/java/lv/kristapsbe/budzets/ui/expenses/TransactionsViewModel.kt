@@ -58,9 +58,17 @@ data class CategoryChip(val id: CategoryId, val name: String)
  * @property balance below zero when the category is in debt.
  * @property othersAvailable what the other pockets hold, which is what can be moved in.
  * @property isActive false for an archived category, which can be paid off but not added to.
+ * @property monthOpen false once the month has been closed (early), when it can't be boosted.
  */
-data class CategoryPocket(val balance: Money, val othersAvailable: Money, val isActive: Boolean = true) {
+data class CategoryPocket(val balance: Money, val othersAvailable: Money, val isActive: Boolean = true, val monthOpen: Boolean = true) {
     val canReceive: Boolean get() = othersAvailable.isPositive && (balance.isNegative || isActive)
+
+    /**
+     * Whether this month's budget can be raised with saved surplus, its own included (Q58). Not
+     * while in debt: Pay off comes first.
+     */
+    val canBoost: Boolean
+        get() = isActive && monthOpen && !balance.isNegative && (balance + othersAvailable).isPositive
 }
 
 sealed interface TransactionsUiState {
@@ -144,7 +152,7 @@ class TransactionsViewModel(
             val byId = allCategories.associateBy { it.id }
             val pocket = selected?.let { byId[it] }?.takeIf { month == YearMonth.from(today) && !it.isDeleted }?.let { category ->
                 val own = SurplusPocket.Category(category.id)
-                CategoryPocket(balances[own] ?: Money.ZERO, SurplusDraw.available(balances, own), category.toRef().isActiveIn(month))
+                CategoryPocket(balances[own] ?: Money.ZERO, SurplusDraw.available(balances, own), category.toRef().isActiveIn(month), monthOpen = !isClosed)
             }
             val needle = text.trim()
             val shown = monthExpenses.filter { e ->

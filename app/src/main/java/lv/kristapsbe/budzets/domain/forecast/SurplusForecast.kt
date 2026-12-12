@@ -14,8 +14,10 @@ import java.time.YearMonth
  * @property result what the month would likely add to (positive) or take from the surplus; null
  *   when it has no budget and nothing else counted in it.
  * @property runningTotal the likely surplus after it.
+ * @property oneOffs the part of [result] from one-off boosts already added for it, which is known,
+ *   not forecast (Q60).
  */
-data class SurplusProjection(val month: YearMonth, val result: Estimate?, val runningTotal: Money)
+data class SurplusProjection(val month: YearMonth, val result: Estimate?, val runningTotal: Money, val oneOffs: Money = Money.ZERO)
 
 /** Where the month under way would likely leave the surplus once it ends (Q55). */
 data class MonthEndSurplus(val result: Estimate, val runningTotal: Money)
@@ -59,7 +61,7 @@ object SurplusForecast {
                 else ((boosts ?: Money.ZERO) + (oneOffs ?: Money.ZERO)).let { Estimate(it, it, it) }
             }
             total += result?.expected ?: Money.ZERO
-            SurplusProjection(month, result, total)
+            SurplusProjection(month, result, total, oneOffs ?: Money.ZERO)
         }
     }
 

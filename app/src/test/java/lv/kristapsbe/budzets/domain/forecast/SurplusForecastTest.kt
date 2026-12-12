@@ -56,6 +56,9 @@ class SurplusForecastTest {
         assertEquals(eur(1100), months[0].runningTotal)
         assertEquals(eur(140), months[1].result!!.expected)
         assertEquals(eur(1240), months[1].runningTotal)
+        // The one-off part is known, so it is named apart (Q60).
+        assertEquals(Money.ZERO, months[0].oneOffs)
+        assertEquals(eur(40), months[1].oneOffs)
         // No plan after March, so nothing more is added.
         assertNull(months[2].result)
         assertEquals(eur(1240), months.last().runningTotal)

@@ -69,7 +69,8 @@ internal fun burnDownScale(burnDown: BurnDown, unitMinor: Long): ChartScale {
 /**
  * What is left of the month's budget, day by day (Q50–Q52): a line from what the month started
  * with, down with each day's spending and up on the day a boost was added, to today or the
- * month's end. Below zero it turns red. A dashed pace guide (Q51) runs to zero at the month's end,
+ * month's end. Below zero it turns red. A one-off boost is a diamond on the day it was added, and
+ * doesn't move the line (Q60). A dashed pace guide (Q51) runs to zero at the month's end,
  * or with debt to the debt carried in (Q57).
  * In the month under way a dotted line and a shaded band carry on to where it will likely end (Q53).
  * The whole chart is one node for TalkBack, described by [description].
@@ -110,10 +111,14 @@ internal fun BurnDownChart(
                         val line = Path().apply { moveTo(x(0), g.y(burnDown.start.minor)) }
                         class Rise(val x: Float, val from: Float, val to: Float)
                         val rises = mutableListOf<Rise>()
+                        // Q60: one-off boosts are marked where the line is as their day starts, below
+                        // any boost added that day; the line itself doesn't move for them.
+                        val oneOffs = mutableListOf<Offset>()
                         // The guide: it rises with each boost and runs to zero at the month's end.
                         val guide = Path().apply { moveTo(x(0), g.y(burnDown.guide(burnDown.start, 0).minor)) }
                         var before = burnDown.start
                         for (day in burnDown.days) {
+                            if (day.oneOffAdded.isPositive) oneOffs += Offset(x(day.day - 1), g.y(before.minor))
                             if (day.boostAdded.isPositive) {
                                 val from = g.y(before.minor)
                                 val to = g.y((before + day.boostAdded).minor)
@@ -158,6 +163,7 @@ internal fun BurnDownChart(
                                 drawLine(colors.positive, Offset(rise.x, rise.from), Offset(rise.x, rise.to), strokeWidth = riseWidth, cap = StrokeCap.Round)
                                 drawRingedDot(Offset(rise.x, rise.to), colors.positive, ringColor)
                             }
+                            oneOffs.forEach { drawRingedDiamond(it, colors.oneOff, ringColor) }
                             if (projection.size > 1) drawRingedDot(likely.last(), lineColor, ringColor, hollow = true)
                             if (burnDown.days.isNotEmpty()) drawRingedDot(end, endColor, ringColor)
                         }
@@ -202,6 +208,11 @@ internal fun burnDownStart(burnDown: BurnDown, money: MoneyFormatter): String =
 internal fun burnDownBoosts(burnDown: BurnDown, money: MoneyFormatter): String? =
     if (burnDown.boostsAdded.isPositive) stringResource(R.string.burn_down_boosts, signed(burnDown.boostsAdded, money)) else null
 
+/** "One-off boosts +€200.00, in Unallocated surplus", or null when the month has none (Q60). */
+@Composable
+internal fun burnDownOneOffs(burnDown: BurnDown, money: MoneyFormatter): String? =
+    if (burnDown.oneOffsAdded.isPositive) stringResource(R.string.burn_down_one_offs, signed(burnDown.oneOffsAdded, money)) else null
+
 /** "€310.00 left" or "Over by €40.00", after the last day shown. */
 @Composable
 internal fun burnDownLeft(burnDown: BurnDown, money: MoneyFormatter): String =
@@ -237,12 +248,15 @@ internal fun burnDownLikelyRange(burnDown: BurnDown, money: MoneyFormatter): Str
     else stringResource(R.string.burn_down_likely_range, money.format(it.low), money.format(it.high))
 }
 
-/** "November 2026 (so far): Started with €1,000.00 · Boosts +€50.00. €310.00 left. At an even pace, …" */
+/**
+ * "November 2026 (so far): Started with €1,000.00 · Boosts +€50.00. One-off boosts +€200.00, in
+ * Unallocated surplus. €310.00 left. At an even pace, …"
+ */
 @Composable
 internal fun burnDownDescription(burnDown: BurnDown, currentMonth: YearMonth, money: MoneyFormatter, locale: Locale): String {
     val start = listOfNotNull(burnDownStart(burnDown, money), burnDownBoosts(burnDown, money)).joinToString(" · ")
     val parts = listOfNotNull(
-        start, burnDownLeft(burnDown, money), burnDownGuide(burnDown, money),
+        start, burnDownOneOffs(burnDown, money), burnDownLeft(burnDown, money), burnDownGuide(burnDown, money),
         burnDownLikely(burnDown, money), burnDownLikelyRange(burnDown, money),
     )
     return monthTitle(burnDown.month, currentMonth, locale) + ": " + parts.joinToString(". ")

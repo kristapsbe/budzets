@@ -125,8 +125,10 @@ class TransactionsViewModelTest : ViewModelTest() {
         val funNow = transactions("categoryId" to fun_.id.value).awaitReady { it.pocket != null }.pocket!!
         assertEquals(CategoryPocket(eur(-30), eur(120), isActive = true), funNow)
         assertTrue(funNow.canReceive)
+        assertFalse(funNow.canBoost) // in debt: Pay off comes first
         val foodNow = transactions("categoryId" to food.id.value).awaitReady { it.pocket != null }.pocket!!
         assertEquals(CategoryPocket(eur(100), eur(20), isActive = true), foodNow)
+        assertTrue(foodNow.canBoost)
 
         // Not for an earlier month, and not without a category.
         assertNull(transactions("categoryId" to fun_.id.value, "month" to "2026-03").awaitReady().pocket)
@@ -143,8 +145,29 @@ class TransactionsViewModelTest : ViewModelTest() {
         val pocket = transactions("categoryId" to food.id.value).awaitReady { it.pocket != null }.pocket!!
         assertFalse(pocket.isActive)
         assertFalse(pocket.canReceive)
+        assertFalse(pocket.canBoost)
         assertTrue(CategoryPocket(eur(-5), eur(20), isActive = false).canReceive)
         assertFalse(CategoryPocket(eur(-5), eur(0)).canReceive)
+    }
+
+    @Test
+    fun `this month can be boosted while it is open and some pocket, its own included, has surplus`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 10_000), ym("2026-03"))
+        surplus.closeMonth(ym("2026-03")).ok() // Food saves €100; nothing else is saved
+
+        val ownOnly = transactions("categoryId" to food.id.value).awaitReady { it.pocket != null }.pocket!!
+        assertEquals(CategoryPocket(eur(100), eur(0), isActive = true, monthOpen = true), ownOnly)
+        assertFalse(ownOnly.canReceive)
+        assertTrue(ownOnly.canBoost)
+
+        // April closed early: it can't be boosted, though money can still be added to the pocket.
+        surplus.closeMonth(ym("2026-04")).ok()
+        val closed = transactions("categoryId" to food.id.value).awaitReady { it.pocket?.monthOpen == false }.pocket!!
+        assertFalse(closed.canBoost)
+
+        assertFalse(CategoryPocket(eur(0), eur(0)).canBoost) // nothing saved anywhere
+        assertTrue(CategoryPocket(eur(0), eur(5)).canBoost)
     }
 
     @Test

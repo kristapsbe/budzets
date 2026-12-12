@@ -87,6 +87,8 @@ import java.util.Locale
  * @param onBack shown as an up arrow when this is a drill-down rather than the Spending tab.
  * @param onAddSurplus pays off or adds to the selected category's surplus pocket; only in a
  *   drill-down (Q48).
+ * @param onBoost raises the selected category's budget for this month with saved surplus; only in
+ *   a drill-down (Q58).
  */
 @Composable
 fun TransactionsScreen(
@@ -94,6 +96,7 @@ fun TransactionsScreen(
     onOpenExpense: (ExpenseId) -> Unit,
     onBack: (() -> Unit)? = null,
     onAddSurplus: ((CategoryId) -> Unit)? = null,
+    onBoost: ((CategoryId) -> Unit)? = null,
     viewModel: TransactionsViewModel = viewModel(factory = TransactionsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -137,6 +140,7 @@ fun TransactionsScreen(
             onOpenExpense = onOpenExpense,
             onDelete = viewModel::delete,
             onAddSurplus = onAddSurplus,
+            onBoost = onBoost,
         ),
     )
 }
@@ -154,6 +158,8 @@ data class TransactionsActions(
     val onDelete: (ExpenseId) -> Unit = {},
     /** Null outside a category drill-down, where the selected category's pocket isn't shown. */
     val onAddSurplus: ((CategoryId) -> Unit)? = null,
+    /** Null outside a category drill-down, like [onAddSurplus]. */
+    val onBoost: ((CategoryId) -> Unit)? = null,
 )
 
 /**
@@ -317,6 +323,12 @@ private fun ReadyList(
                 PocketLine(pocket, money, onClick = if (pocket.canReceive) { { onAddSurplus(category) } } else null)
             }
         }
+        val onBoost = actions.onBoost
+        if (pocket != null && category != null && onBoost != null && pocket.canBoost) {
+            item(key = "boost") {
+                BoostLine(onClick = { onBoost(category) })
+            }
+        }
 
         if (state.count > 0) {
             item(key = "total") {
@@ -369,6 +381,27 @@ private fun PocketLine(pocket: CategoryPocket, money: MoneyFormatter, onClick: (
         if (onClick != null) {
             TextButton(onClick = onClick) { Text(stringResource(if (inDebt) R.string.pay_off else R.string.add_surplus)) }
         }
+    }
+}
+
+/**
+ * Raising this month's budget, apart from the pocket line: Add surplus sets money aside for later,
+ * and only a boost changes what this month can spend (Q58). Its own row, so the two buttons don't
+ * share one line at large font sizes.
+ */
+@Composable
+private fun BoostLine(onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.category_boost_month),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onClick) { Text(stringResource(R.string.boost)) }
     }
 }
 

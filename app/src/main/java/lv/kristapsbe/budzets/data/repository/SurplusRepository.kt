@@ -110,6 +110,26 @@ class SurplusRepository(
         }
     }
 
+    /** Boosts [destination] from the saved surplus as a whole, its own pocket first (Q59): one boost per pocket that gives. */
+    suspend fun allocateBoostFromAll(
+        destination: CategoryId,
+        month: YearMonth,
+        amount: Money,
+        note: String? = null,
+    ): Outcome<List<Boost>, SurplusError> = db.withTransaction {
+        val result = operations.allocateBoostFromAll(
+            loadMergedLedger(), destination, month, amount, YearMonth.now(clock), loadClosedMonths(), note,
+        )
+        when (result) {
+            is Outcome.Ok -> {
+                dao.insertEntries(result.value.map { it.entry.toEntity() })
+                result.value.forEach { dao.insertBoost(it.boost.toEntity()) }
+                Outcome.Ok(result.value.map { it.boost })
+            }
+            is Outcome.Err -> result
+        }
+    }
+
     suspend fun releaseBoost(id: BoostId): Outcome<Boost, SurplusError> = db.withTransaction {
         val boost = requireNotNull(dao.getBoost(id.value)) { "Unknown boost" }.toDomain()
         release(boost, loadClosedMonths())

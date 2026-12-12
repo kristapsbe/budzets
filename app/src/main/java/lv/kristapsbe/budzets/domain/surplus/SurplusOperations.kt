@@ -90,20 +90,56 @@ class SurplusOperations(
         closedMonths: Set<YearMonth>,
         note: String? = null,
     ): Outcome<BoostAllocation, SurplusError> {
-        if (!amount.isPositive) return Outcome.Err(SurplusError.NotPositive)
-        if (month < currentMonth) return Outcome.Err(SurplusError.MonthInPast)
-        if (month in closedMonths) return Outcome.Err(SurplusError.MonthClosed)
+        boostRefusal(amount, month, currentMonth, closedMonths)?.let { return Outcome.Err(it) }
         checkAvailable(ledger, source, amount)?.let { return Outcome.Err(it) }
+        return Outcome.Ok(boostAllocation(source, destination, month, amount, now(), note))
+    }
 
+    /**
+     * Boosts [destination] for [month] with [amount] from the saved surplus as a whole (Q59), per
+     * [SurplusDraw.plan] with the category's own pocket giving first. One ordinary boost per pocket
+     * that gives, all at the same time and with the same note, so each is released on its own.
+     */
+    fun allocateBoostFromAll(
+        ledger: List<LedgerEntry>,
+        destination: CategoryId,
+        month: YearMonth,
+        amount: Money,
+        currentMonth: YearMonth,
+        closedMonths: Set<YearMonth>,
+        note: String? = null,
+    ): Outcome<List<BoostAllocation>, SurplusError> {
+        boostRefusal(amount, month, currentMonth, closedMonths)?.let { return Outcome.Err(it) }
+        val balances = SurplusLedger.balances(ledger)
+        val plan = SurplusDraw.plan(balances, to = null, amount, first = SurplusPocket.Category(destination))
+            ?: return Outcome.Err(SurplusError.InsufficientSurplus(SurplusDraw.available(balances, to = null)))
+        val at = now()
+        return Outcome.Ok(plan.map { (source, part) -> boostAllocation(source, destination, month, part, at, note) })
+    }
+
+    private fun boostRefusal(amount: Money, month: YearMonth, currentMonth: YearMonth, closedMonths: Set<YearMonth>): SurplusError? = when {
+        !amount.isPositive -> SurplusError.NotPositive
+        month < currentMonth -> SurplusError.MonthInPast
+        month in closedMonths -> SurplusError.MonthClosed
+        else -> null
+    }
+
+    private fun boostAllocation(
+        source: SurplusPocket,
+        destination: CategoryId,
+        month: YearMonth,
+        amount: Money,
+        at: Instant,
+        note: String?,
+    ): BoostAllocation {
         val boostId = BoostId(newId())
         val entryId = LedgerEntryId(newId())
-        val at = now()
         val entry = LedgerEntry(
             entryId, LedgerEntryType.BOOST_RESERVE, source, amount, at,
             targetMonth = month, boostId = boostId, note = note,
         )
         val boost = Boost(boostId, month, destination, source, amount, BoostStatus.ACTIVE, entryId, at)
-        return Outcome.Ok(BoostAllocation(boost, entry))
+        return BoostAllocation(boost, entry)
     }
 
     /** Cancels a boost whose month is not closed and returns the reservation to its source pocket. */

@@ -124,7 +124,13 @@ surplus and never netted against it.
   **Pay off** to move saved surplus in at once: on the Surplus tab, or on the category's spending
   from the Overview. It fills in the debt, or all that's saved if that is less, and takes it from
   all the saved surplus: Unallocated first, then the categories with the most. **Add surplus** does
-  the same for a category that isn't in debt, with the amount left to you.
+  the same for a category that isn't in debt, with the amount left to you. That money is kept for
+  the category; it doesn't change this month's budget.
+- **Covering this month's overspending.** Use **Boost** on the category's spending, under the
+  surplus line. It raises the category's budget for this month, filling in what the category is
+  over by. It takes from all the saved surplus, starting with the category's own and then
+  Unallocated, with one boost per pocket that gives. It isn't offered while the category is in
+  debt: pay that off first.
 - Closed, past and future months are shown without it, and so is a month with no budget.
 - **A category with no amount set counts as zero** in any month that has a budget, so everything
   spent in it is over.
@@ -144,7 +150,9 @@ you tap in the charts below.
   - Without debt it reaches zero at the month's end, and on today it is the Overview's pace guide.
   - With debt it spends the budget before the debt, so it ends at the debt carried in. Ending above
     that point means the debt shrank; ending below it means the debt grew.
-- One-off boosts don't move the line, since they go to the surplus, not the budget.
+- One-off boosts don't move the line, since they go to the surplus, not the budget. Each is marked
+  with a green diamond on the day it was added, and named under the chart ("One-off boosts +€200.00,
+  in Unallocated surplus").
 - A month with no budget shows "No budget set" in its place.
 
 Forecasts are hatched, with whiskers for their likely range, and dotted where they are lines. They
@@ -173,8 +181,13 @@ above zero) or took from it (red, below), with a line for the running total. A m
 closed counts as if you closed it now, drawn lighter; that includes the current month, as it stands
 today. A month with no budget that was never closed counts nothing. Boosts funded by the surplus and
 one-off boosts count in their month, so the breakdown splits a month's result into what closing gave
-and what boosts took. Once every finished month is closed, the line ends at the Overview's saved
-surplus less its debt, plus what closing the current month now would add.
+and what boosts took. A month's one-off boosts are a solid green segment of their own on its bar,
+since that money is in the surplus already. Once every finished month is closed, the line ends at the
+Overview's saved surplus less its debt, plus what closing the current month now would add.
+
+A one-off boost added for a later month shows too, before forecasts start: the charts then run on to
+that month, marked "(planned)". Its surplus bar holds only what is in the surplus for it already (its
+one-off boosts and any boosts), its spending column stays empty, and the running total counts it.
 
 ## Data, backup and privacy
 
