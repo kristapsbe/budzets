@@ -3,7 +3,7 @@ package lv.kristapsbe.budzets.data.backup
 import kotlinx.serialization.Serializable
 
 /*
- * Backup file format, version 3. A JSON object:
+ * Backup file format, version 4. A JSON object:
  *
  *   format         "budzets-backup", so other JSON files are recognised as "not a backup"
  *   schemaVersion  this format's version (not the database's); a reader refuses newer ones
@@ -22,6 +22,12 @@ import kotlinx.serialization.Serializable
  *
  * Version 3 added `oneOffNote` to the settings (Q49). Older files are still valid: it defaults to
  * null, so restoring one clears the note, as a restore replaces everything else.
+ *
+ * Version 4 added interest on debt (Q67): `interestRateBp` in the settings (the yearly rate in
+ * basis points, null when off), `interestRateBp` on each month closure (the rate its close charged
+ * at, null for a close from before interest existed), and the INTEREST_* ledger types, which carry
+ * `sourceMonth`. Older files are still valid: both default to null, so restoring one turns interest
+ * off.
  */
 
 @Serializable
@@ -35,9 +41,12 @@ data class BackupData(
     val monthClosures: List<BackupMonthClosure>,
 )
 
-/** @property oneOffNote the text shown under the amount when adding a one-off boost; null if none. */
+/**
+ * @property oneOffNote the text shown under the amount when adding a one-off boost; null if none.
+ * @property interestRateBp the yearly interest on debt in basis points; null when it is off.
+ */
 @Serializable
-data class BackupSettings(val currencyCode: String, val oneOffNote: String? = null)
+data class BackupSettings(val currencyCode: String, val oneOffNote: String? = null, val interestRateBp: Int? = null)
 
 @Serializable
 data class BackupCategory(
@@ -102,7 +111,7 @@ data class BackupBoost(
     val releasedAt: String? = null,
 )
 
-/** One close of a month, with its per-category snapshot. */
+/** One close of a month, with its per-category snapshot and the interest rate it charged at. */
 @Serializable
 data class BackupMonthClosure(
     val month: String,
@@ -112,6 +121,7 @@ data class BackupMonthClosure(
     val overallBaseMinor: Long? = null,
     val overallDerived: Boolean,
     val categories: List<BackupClosureCategory>,
+    val interestRateBp: Int? = null,
 )
 
 @Serializable

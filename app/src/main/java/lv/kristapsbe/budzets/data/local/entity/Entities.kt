@@ -147,6 +147,11 @@ data class MonthClosureEntity(
     val reopenedAt: Long?,
     val overallBaseMinor: Long?,
     val overallDerived: Boolean,
+    /**
+     * The yearly interest rate on debt the close charged at, in basis points (Q67); null for a
+     * close made before interest existed. Added in schema v4 (last, matching `ALTER TABLE … ADD COLUMN`).
+     */
+    val interestRateBp: Int? = null,
 )
 
 /** Per-category snapshot of a closure. */

@@ -14,8 +14,10 @@ import lv.kristapsbe.budzets.domain.calculation.CategorySummary
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.domain.ym
 import lv.kristapsbe.budzets.ui.surplus.PocketLabel
 import lv.kristapsbe.budzets.ui.theme.BudzetsTheme
@@ -137,5 +139,41 @@ class MonthCloseContentTest {
         show(ready(MonthStatus.OPEN, current = true))
         compose.onNodeWithText("March 2026 isn’t over yet. You can close it now; expenses added later are recorded by closing it again.")
             .assertIsDisplayed()
+    }
+
+    /** Food owes €40 and this month's interest on it; the month's €100 pays both off. */
+    private val withInterest = CloseLine(
+        PocketLabel(SurplusPocket.Category(food), "Food", false), CategorySummary(food, eur(500), Money.ZERO, eur(400)), eur(100), Money.ZERO,
+        balanceBefore = eur(-40), interest = eur(0, 40),
+    )
+
+    @Test
+    fun `an open month says what closing would charge in interest, and its debt counts it (Q67)`() {
+        val estimate = InterestFigure(eur(0, 40), InterestRate(1_200), isCharged = false, mapOf(SurplusPocket.Category(food) to eur(0, 40)))
+        show(ready(MonthStatus.OPEN).copy(lines = listOf(withInterest), interest = estimate, netEffect = eur(99, 60)))
+        compose.onNodeWithText("Interest on its debt: €0.40").assertIsDisplayed()
+        compose.onNodeWithText("Pays off its €40.40 debt").assertIsDisplayed()
+
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("Interest on debt"))
+        compose.onNodeWithText("−€0.40").assertIsDisplayed()
+        compose.onNodeWithText("12% a year, on this month’s average debt. Added to the debt when you close the month.").assertIsDisplayed()
+        list.performScrollToNode(hasText("+€99.60 saved"))
+    }
+
+    @Test
+    fun `a closed month names the interest it charged and the rate it was charged at`() {
+        val charged = InterestFigure(eur(0, 40), InterestRate(1_250), isCharged = true, mapOf(SurplusPocket.Category(food) to eur(0, 40)))
+        show(ready(MonthStatus.CLOSED).copy(lines = listOf(withInterest.copy(balanceBefore = null)), interest = charged))
+        compose.onNodeWithText("Interest on its debt: €0.40").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Interest on debt"))
+        compose.onNodeWithText("Added to the debt at 12.5% a year when the month was closed").assertIsDisplayed()
+    }
+
+    @Test
+    fun `without interest there is no interest row`() {
+        show(ready(MonthStatus.OPEN))
+        compose.onNodeWithText("Interest on debt").assertDoesNotExist()
+        compose.onNodeWithText("Interest on its debt", substring = true).assertDoesNotExist()
     }
 }

@@ -40,7 +40,13 @@ import lv.kristapsbe.budzets.domain.forecast.SurplusForecast
 import lv.kristapsbe.budzets.domain.forecast.SurplusProjection
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.surplus.Boost
+import lv.kristapsbe.budzets.domain.surplus.DebtInterest
+import lv.kristapsbe.budzets.domain.surplus.InterestHistory
+import lv.kristapsbe.budzets.domain.surplus.InterestMonth
+import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
 import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
 import lv.kristapsbe.budzets.domain.surplus.SurplusHistory
 import lv.kristapsbe.budzets.domain.surplus.SurplusLedger
@@ -118,8 +124,14 @@ sealed interface SpendingHistoryUiState {
          * boost added for it (Q61), as the surplus sees them; otherwise empty.
          */
         val later: List<MonthSurplus> = emptyList(),
+        /**
+         * The same months as [months], as the interest chart sees them (Q70); null while interest
+         * is off and none has ever been charged, which hides the chart.
+         */
+        val interest: List<InterestMonth>? = null,
     ) : SpendingHistoryUiState {
         val selected: MonthStack? get() = months.firstOrNull { it.month == selectedMonth }
+        val selectedInterest: InterestMonth? get() = interest?.firstOrNull { it.month == selectedMonth }
         val selectedSurplus: MonthSurplus? get() = surplus.firstOrNull { it.month == selectedMonth }
         val selectedForecast: ForecastStack? get() = forecast?.stacks?.firstOrNull { it.month == selectedMonth }
         val selectedProjection: SurplusProjection? get() = forecast?.surplus?.firstOrNull { it.month == selectedMonth }
@@ -138,7 +150,7 @@ sealed interface SpendingHistoryUiState {
  * Spending (Q35–Q38) and surplus (Q39–Q42) by month, the selected month's burn-down (Q50–Q52, its
  * one-off boosts marked, Q60, and stepping up when debt is paid off, Q66) and the forecasts for the
  * coming months (Q54–Q56), or without them the coming months up to the last one-off boost (Q61),
- * for the charts.
+ * and interest on debt (Q67, Q70), for the charts.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpendingHistoryViewModel(
@@ -166,6 +178,16 @@ class SpendingHistoryViewModel(
         val forecast: ChartForecast?,
         val finishedMonths: Int,
         val later: List<MonthSurplus>,
+        val interest: List<InterestMonth>?,
+    )
+
+    /** The surplus side of the chart's inputs, read together. */
+    private data class SurplusInputs(
+        val ledger: List<LedgerEntry>,
+        /** The closed months, with the rate each was charged interest at (Q67). */
+        val closedRates: Map<YearMonth, InterestRate?>,
+        val boosts: List<Boost>,
+        val rate: InterestRate,
     )
 
     private val chart: Flow<Result<Chart>> = reload.flatMapLatest {
@@ -175,9 +197,10 @@ class SpendingHistoryViewModel(
             categories.categories,
             settings.currency,
             // The raw entries, as closes posted them; the total doesn't depend on deleted pockets.
-            combine(surplus.ledger, surplus.closedMonths, surplus.boosts) { ledger, closed, boosts -> Triple(ledger, closed, boosts) },
+            combine(surplus.ledger, surplus.closedRates, surplus.boosts, settings.interestRate, ::SurplusInputs),
             expenses.dailySpending,
-        ) { allSummaries, all, currency, (ledger, closed, boosts), daily ->
+        ) { allSummaries, all, currency, (ledger, closedRates, boosts, rate), daily ->
+            val closed = closedRates.keys
             val summaries = allSummaries.filter { it.month <= currentMonth }
             val planned = allSummaries.filter { it.month > currentMonth }.associateBy { it.month }
             val displayOrder = all.withIndex().associate { (index, category) -> category.id to index }
@@ -202,7 +225,15 @@ class SpendingHistoryViewModel(
             val dailyByMonth = daily.entries.groupBy({ YearMonth.from(it.key) }, { it.key to it.value })
             val boostsByMonth = boosts.groupBy { it.targetMonth }
             val oneOffsByMonth = SurplusLedger.activeOneOffs(ledger).groupBy { it.targetMonth }
-            val surplusMonths = SurplusHistory.months(summaries, ledger, closed)
+            // Q67, Q70: what closing each month not closed yet would charge in interest, at today's rate.
+            val estimates = summaries.map { it.month }.filter { it !in closed }
+                .associateWith { month -> DebtInterest.forMonth(merged, month, rate, clock.zone).total }
+                .filterValues { it.isPositive }
+            val surplusMonths = SurplusHistory.months(summaries, ledger, closed, estimates)
+            val charged = SurplusLedger.interestByMonth(ledger)
+            val interest = if (rate.isOff && charged.isEmpty()) null else {
+                InterestHistory.months(summaries.map { it.month }, charged, estimates, closedRates, rate)
+            }
 
             // Q54–Q56: from each finished month's spending per category.
             val history = summaries.associate { summary -> summary.month to summary.categories.mapValues { it.value.spent } }
@@ -244,7 +275,7 @@ class SpendingHistoryViewModel(
             Result.success(
                 Chart(
                     currency, stacks.months, series, surplusMonths, burnDowns, chartForecast,
-                    SpendingForecaster.finishedMonths(history, currentMonth), later,
+                    SpendingForecaster.finishedMonths(history, currentMonth), later, interest,
                 ),
             )
         }
@@ -276,6 +307,7 @@ class SpendingHistoryViewModel(
                         forecast = chart.forecast,
                         finishedMonths = chart.finishedMonths,
                         later = chart.later,
+                        interest = chart.interest,
                     )
                 },
                 onFailure = { SpendingHistoryUiState.Error(it.message) },

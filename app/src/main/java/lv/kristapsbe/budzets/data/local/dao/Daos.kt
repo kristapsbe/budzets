@@ -172,6 +172,9 @@ interface ExpenseDao {
     fun observeHasMonetaryData(): Flow<Boolean>
 }
 
+/** A closed month and the interest rate its close charged at, in basis points; null before interest existed. */
+data class ClosedRateRow(val month: String, val interestRateBp: Int?)
+
 /** One line of a closed month's snapshot; the category columns are null if it has no categories. */
 data class ClosureSnapshotRow(
     val month: String,
@@ -242,6 +245,16 @@ interface SurplusDao {
         """
     )
     fun observeClosedMonths(): Flow<List<String>>
+
+    /** Each closed month with the interest rate its closure in force recorded (Q67). */
+    @Query(
+        """
+        SELECT c.month, c.interestRateBp FROM month_closures c
+        WHERE c.reopenedAt IS NULL
+          AND c.revision = (SELECT MAX(revision) FROM month_closures WHERE month = c.month)
+        """
+    )
+    fun observeClosedRates(): Flow<List<ClosedRateRow>>
 
     /**
      * The snapshot of the closure in force for [month]; empty unless the month is closed. One

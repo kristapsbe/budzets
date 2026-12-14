@@ -30,8 +30,8 @@ android {
         applicationId = "lv.kristapsbe.budzets"
         minSdk = 28
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.16"
+        versionCode = 18
+        versionName = "1.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -6,10 +6,12 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import lv.kristapsbe.budzets.data.local.BudzetsDatabase
+import lv.kristapsbe.budzets.data.local.dao.ClosedRateRow
 import lv.kristapsbe.budzets.data.local.toDomain
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
 import lv.kristapsbe.budzets.domain.model.CategoryId
+import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.ym
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -116,6 +118,32 @@ class MigrationTest {
             assertEquals(listOf(false, false), all.map { it.isDeleted })
             assertEquals(ym("2026-02"), all[1].archivedFrom)
             assertEquals("bread", db.expenseDao().get("e1")!!.note)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `v3 to v4 adds the interest rate to closures, none for those already there`() = runTest {
+        val file = File(tmp.root, "budzets-v3.db")
+        createDatabase(file, version = 3) {
+            execSQL("INSERT INTO categories VALUES ('food', 'Food', NULL, 0, NULL, 1, 1, NULL)")
+            execSQL("INSERT INTO month_closures VALUES ('2026-03', 1, 1, NULL, 100000, 0)")
+            execSQL("INSERT INTO month_closure_categories VALUES ('2026-03', 1, 'food', 50000, 0, 60000)")
+        }
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), BudzetsDatabase::class.java, file.absolutePath)
+            .addMigrations(*BudzetsDatabase.MIGRATIONS)
+            .build()
+        try {
+            val dao = db.surplusDao()
+            val closure = dao.getLatestClosure("2026-03")!!
+            assertEquals(expectedColumns(4, "month_closures"), columns(db, "month_closures"))
+
+            val domain = closure.toDomain(dao.getClosureCategories("2026-03", 1))
+            assertEquals(null, domain.interestRate)
+            assertEquals(Money(60000), domain.snapshot.categories.getValue(CategoryId("food")).spent)
+            assertEquals(listOf(ClosedRateRow("2026-03", null)), dao.observeClosedRates().first())
         } finally {
             db.close()
         }

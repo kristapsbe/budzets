@@ -3,6 +3,8 @@ package lv.kristapsbe.budzets.data.repository
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import lv.kristapsbe.budzets.data.local.BudzetsDatabase
 import lv.kristapsbe.budzets.data.local.toCategoryRows
@@ -14,6 +16,7 @@ import lv.kristapsbe.budzets.data.local.toYearMonth
 import lv.kristapsbe.budzets.domain.calculation.MonthSummary
 import lv.kristapsbe.budzets.domain.model.BoostId
 import lv.kristapsbe.budzets.domain.model.CategoryId
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.LedgerEntryId
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.Outcome
@@ -22,6 +25,8 @@ import lv.kristapsbe.budzets.domain.surplus.Boost
 import lv.kristapsbe.budzets.domain.surplus.CloseReview
 import lv.kristapsbe.budzets.domain.surplus.ClosingSchedule
 import lv.kristapsbe.budzets.domain.surplus.ClosureError
+import lv.kristapsbe.budzets.domain.surplus.DebtInterest
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntryType
 import lv.kristapsbe.budzets.domain.surplus.MonthClosure
@@ -38,8 +43,11 @@ data class ClosureStatus(val revision: Int, val closedAt: Instant, val reopenedA
     val isClosed: Boolean get() = reopenedAt == null
 }
 
-/** Everything the month-close review shows; re-emitted whenever any input changes. */
-data class MonthCloseState(val review: CloseReview, val latest: ClosureStatus?)
+/**
+ * Everything the month-close review shows; re-emitted whenever any input changes. [interest] is
+ * what the month's close charged, or what closing it now would charge (Q67).
+ */
+data class MonthCloseState(val review: CloseReview, val latest: ClosureStatus?, val interest: InterestFigure)
 
 /**
  * Persists surplus operations. Each one reads the current ledger, asks the domain layer to plan
@@ -51,6 +59,8 @@ class SurplusRepository(
     private val budgets: BudgetRepository,
     private val clock: Clock,
     newId: () -> String,
+    /** The rate a close charges interest on debt at (Q67): the setting's. */
+    private val interestRate: Flow<InterestRate> = flowOf(InterestRate.OFF),
 ) {
     private val dao = db.surplusDao()
     private val categoryDao = db.categoryDao()
@@ -67,6 +77,10 @@ class SurplusRepository(
         }
     val boosts: Flow<List<Boost>> = dao.observeBoosts().map { rows -> rows.map { it.toDomain() } }
     val closedMonths: Flow<Set<YearMonth>> = dao.observeClosedMonths().map { rows -> rows.map { it.toYearMonth() }.toSet() }
+
+    /** Each closed month with the interest rate its close charged at (Q67); null for a close from before interest existed. */
+    val closedRates: Flow<Map<YearMonth, InterestRate?>> =
+        dao.observeClosedRates().map { rows -> rows.associate { it.month.toYearMonth() to it.interestRateBp?.let(::InterestRate) } }
 
     suspend fun transfer(
         from: SurplusPocket,
@@ -197,11 +211,24 @@ class SurplusRepository(
     }
 
     fun observeCloseState(month: YearMonth): Flow<MonthCloseState> =
-        combine(ledger, budgets.observeMonthSummary(month), dao.observeClosures()) { entries, summary, closures ->
+        combine(
+            ledger,
+            budgets.observeMonthSummary(month),
+            dao.observeClosures(),
+            categoryDao.observeDeletedIds(),
+            interestRate,
+        ) { entries, summary, closures, deleted, rate ->
             val latest = closures.filter { it.month == month.toDb() }.maxByOrNull { it.revision }
+            val interest = if (latest != null && latest.reopenedAt == null) {
+                InterestFigure.charged(entries, month, latest.interestRateBp?.let(::InterestRate))
+            } else {
+                val merged = SurplusLedger.merged(entries, deleted.map(::CategoryId).toSet())
+                InterestFigure.estimate(DebtInterest.forMonth(merged, month, rate, clock.zone))
+            }
             MonthCloseState(
                 review = finalizer.review(entries, summary),
                 latest = latest?.let { ClosureStatus(it.revision, it.closedAt.toInstant(), it.reopenedAt?.toInstant()) },
+                interest = interest,
             )
         }
 
@@ -212,10 +239,22 @@ class SurplusRepository(
     fun hasChangesSinceClosing(ledger: List<LedgerEntry>, summary: MonthSummary): Boolean =
         finalizer.hasChangesSinceClosing(ledger, summary)
 
-    /** First close, re-close after changes, or close after a reopen. */
-    suspend fun closeMonth(month: YearMonth): Outcome<MonthClosure, ClosureError> = db.withTransaction {
-        val result = finalizer.close(loadLedger(), latestClosure(month), budgets.loadMonthSummary(month), YearMonth.now(clock))
-        when (result) {
+    /**
+     * First close, re-close after changes, or close after a reopen. A close that isn't a re-close
+     * charges the month's interest on debt at today's rate (Q67), on the pockets as balances see
+     * them (Q69).
+     */
+    suspend fun closeMonth(month: YearMonth): Outcome<MonthClosure, ClosureError> {
+        // Read before the transaction, so DataStore isn't waited on while it's open.
+        val rate = interestRate.first()
+        return db.withTransaction { closeMonth(month, rate) }
+    }
+
+    private suspend fun closeMonth(month: YearMonth, rate: InterestRate): Outcome<MonthClosure, ClosureError> {
+        val ledger = loadLedger()
+        val interest = DebtInterest.forMonth(SurplusLedger.merged(ledger, loadDeleted()), month, rate, clock.zone)
+        val result = finalizer.close(ledger, latestClosure(month), budgets.loadMonthSummary(month), YearMonth.now(clock), interest)
+        return when (result) {
             is Outcome.Ok -> {
                 val closure = result.value.closure
                 dao.insertEntries(result.value.entries.map { it.toEntity() })

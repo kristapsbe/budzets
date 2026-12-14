@@ -17,6 +17,8 @@ import java.time.YearMonth
  * @property runningTotal the surplus after this month.
  * @property boosts the part of [result] from boosts funded by the surplus (reserved, less released).
  * @property oneOffs the part of [result] from one-off boosts.
+ * @property interest the part of [result] from interest on debt (Q67), zero or negative: what the
+ *   month's close charged, or for a month not closed, what closing it now would charge.
  */
 data class MonthSurplus(
     val month: YearMonth,
@@ -25,9 +27,10 @@ data class MonthSurplus(
     val runningTotal: Money,
     val boosts: Money = Money.ZERO,
     val oneOffs: Money = Money.ZERO,
+    val interest: Money = Money.ZERO,
 ) {
     /** The part of [result] from closing the month, actual or projected; null when it has none. */
-    val closing: Money? get() = result?.let { it - boosts - oneOffs }
+    val closing: Money? get() = result?.let { it - boosts - oneOffs - interest }
 }
 
 object SurplusHistory {
@@ -47,6 +50,10 @@ object SurplusHistory {
      * [ClosingSchedule] leaves it out of reminders: closing it would only turn spending into
      * debits. Transfers between pockets don't change the total and are ignored.
      *
+     * Interest on debt (Q67) counts in the month it was charged for. A closed month's is what its
+     * close charged; a month not closed takes its entry in [interestEstimates] (positive amounts),
+     * what closing it now would charge, as its closing part is what closing it now would post.
+     *
      * The running total starts from what earlier months gave. With every finished month closed, it
      * ends at the saved surplus plus what closing the month under way now would add, less any
      * boosts and one-off boosts for later months.
@@ -55,14 +62,16 @@ object SurplusHistory {
         summaries: List<MonthSummary>,
         ledger: List<LedgerEntry>,
         closedMonths: Set<YearMonth>,
+        interestEstimates: Map<YearMonth, Money> = emptyMap(),
     ): List<MonthSurplus> {
         val first = summaries.firstOrNull()?.month ?: return emptyList()
         val posted = ledger.filter { it.type.isClosure }.netBy { it.sourceMonth }
         val boosts = ledger.filter { it.type in boostTypes }.netBy { it.targetMonth }
         val oneOffs = ledger.filter { it.type in oneOffTypes }.netBy { it.targetMonth }
+        val charged = ledger.filter { it.type.isInterest }.netBy { it.sourceMonth }
 
-        // A reopened month's closes net to zero, so earlier months can be summed without asking.
-        var total = listOf(posted, boosts, oneOffs).map { byMonth -> byMonth.filterKeys { it < first }.values.sumMoney() }.sumMoney()
+        // A reopened month's closes and interest net to zero, so earlier months can be summed without asking.
+        var total = listOf(posted, boosts, oneOffs, charged).map { byMonth -> byMonth.filterKeys { it < first }.values.sumMoney() }.sumMoney()
 
         return summaries.map { summary ->
             val month = summary.month
@@ -74,10 +83,11 @@ object SurplusHistory {
             }
             val boost = boosts[month] ?: Money.ZERO
             val oneOff = oneOffs[month] ?: Money.ZERO
-            val hasEntries = month in boosts || month in oneOffs
-            val result = if (closing == null && !hasEntries) null else (closing ?: Money.ZERO) + boost + oneOff
+            val interest = if (isClosed) charged[month] ?: Money.ZERO else -(interestEstimates[month] ?: Money.ZERO)
+            val hasEntries = month in boosts || month in oneOffs || !interest.isZero
+            val result = if (closing == null && !hasEntries) null else (closing ?: Money.ZERO) + boost + oneOff + interest
             total += result ?: Money.ZERO
-            MonthSurplus(month, result, isClosed, total, boost, oneOff)
+            MonthSurplus(month, result, isClosed, total, boost, oneOff, interest)
         }
     }
 

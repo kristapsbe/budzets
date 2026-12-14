@@ -31,11 +31,13 @@ import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BoostId
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.LedgerEntryId
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.surplus.Boost
 import lv.kristapsbe.budzets.domain.surplus.BoostStatus
+import lv.kristapsbe.budzets.domain.surplus.InterestMonth
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntryType
 import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
@@ -570,6 +572,68 @@ class SpendingHistoryContentTest {
         // The spending chart has a tab for each too, with nothing spent yet.
         compose.onNodeWithContentDescription("June 2026 (planned): Hasn’t started yet").assertIsSelected()
         compose.onNodeWithText("One-off boost").performScrollTo().assertIsDisplayed()
+    }
+
+    /** March closed at 12% and charged €1.20; April under way, €0.60 if closed now. */
+    private val interest = listOf(
+        InterestMonth(march, eur(1, 20), isClosed = true, rate = InterestRate(1_200), pastYear = eur(1, 20), overall = eur(1, 20)),
+        InterestMonth(april, eur(0, 60), isClosed = false, rate = InterestRate(1_200), pastYear = eur(1, 80), overall = eur(1, 80)),
+    )
+
+    @Test
+    fun `without interest there is no interest chart`() {
+        show(ready())
+        compose.onNodeWithText("Surplus").assertExists()
+        compose.onNodeWithText("Interest on debt").assertDoesNotExist()
+        compose.onNodeWithText("Past 12 months").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the interest chart is the fourth, keyed, and each month is described in words (Q70)`() {
+        show(ready(selected = march).copy(interest = interest))
+        compose.onNode(hasText("Interest on debt") and isHeading()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Past 12 months").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Overall").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Not closed yet").assertCountAtLeast(1)
+        compose.onNodeWithText("Until interest is more than a year old, both lines are the same.").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(
+            "March 2026: Interest charged: €1.20 (12% a year). Past 12 months: €1.20 · Overall: €1.20",
+        ).assertIsSelected()
+        compose.onNodeWithContentDescription(
+            "April 2026 (so far): Interest if closed now: €0.60 (12% a year). Past 12 months: €1.80 · Overall: €1.80",
+        ).assertIsNotSelected()
+        // It sits above the breakdown, below the surplus chart.
+        val surplusHeading = compose.onNode(hasText("Surplus") and isHeading()).fetchSemanticsNode().positionInRoot.y
+        val interestHeading = compose.onNode(hasText("Interest on debt") and isHeading()).fetchSemanticsNode().positionInRoot.y
+        val breakdown = compose.onNode(hasText("March 2026") and isHeading()).fetchSemanticsNode().positionInRoot.y
+        assertTrue(surplusHeading < interestHeading && interestHeading < breakdown)
+    }
+
+    @Test
+    fun `once the lines part, the note goes, and a month with nothing to charge says so`() {
+        val older = listOf(
+            InterestMonth(march, Money.ZERO, isClosed = true, rate = null, pastYear = eur(2), overall = eur(5)),
+            InterestMonth(april, Money.ZERO, isClosed = true, rate = InterestRate(1_200), pastYear = eur(2), overall = eur(5)),
+        )
+        show(ready(selected = march).copy(interest = older))
+        compose.onNodeWithText("No interest").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Past 12 months: €2.00 · Overall: €5.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Until interest is more than a year old, both lines are the same.").assertDoesNotExist()
+        compose.onNodeWithText("Not closed yet").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the selected month names its interest and the totals, and the surplus split counts it`() {
+        val surplus = listOf(
+            MonthSurplus(march, eur(98, 80), isClosed = true, runningTotal = eur(98, 80), interest = eur(-1, -20)),
+            MonthSurplus(april, eur(400), isClosed = false, runningTotal = eur(498, 80)),
+        )
+        show(ready(selected = march, surplus = surplus).copy(interest = interest))
+        compose.onNodeWithText("Interest charged: €1.20 (12% a year)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Past 12 months: €1.20 · Overall: €1.20").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Closing the month: +€100.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Interest on debt: −€1.20").performScrollTo().assertIsDisplayed()
     }
 }
 

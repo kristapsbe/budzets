@@ -131,7 +131,10 @@ Keep the assumptions easy to change.
     fullest pockets; Q46--Q48. 2026-12-12: a closed month's Overview
     shows saved surplus and debt as they stood at the end of that
     month; Q63. Same day: so does every past month, closed or not,
-    so months before the first activity show no debt; Q65.)
+    so months before the first activity show no debt; Q65.
+    2026-12-14: an optional yearly interest rate charges each pocket
+    in debt on its average daily debt when a month is closed, and the
+    close records the rate; a reopen takes it back; Q67--Q69.)
 -   **Month finalization:** do not automatically lock a month merely
     because the date changes. Provide an explicit "Close month /
     finalize surplus" action, and explain that it snapshots the unused
@@ -416,7 +419,9 @@ Primary screen and default destination.
     the last later month with a one-off boost. Q64, 2026-12-12: each
     surplus bar runs from zero to the month's result, its one-offs
     first covering what the month took. Q66, same day: a debt
-    pay-off steps the burn-down up on its day, as a boost does.)
+    pay-off steps the burn-down up on its day, as a boost does.
+    Q70, 2026-12-14: a 4th chart of interest on debt, over the past
+    12 months and overall, shown once a rate is set.)
 
 ### 7.2 Add/edit expense
 

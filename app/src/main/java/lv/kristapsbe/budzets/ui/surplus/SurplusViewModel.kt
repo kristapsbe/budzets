@@ -60,7 +60,10 @@ data class OneOffRow(val id: LedgerEntryId, val month: YearMonth, val amount: Mo
 
 /** What a ledger entry was, in the user's terms. */
 enum class HistoryKind {
-    CLOSE_CREDIT, CLOSE_DEBIT, RECLOSE_ADJUSTMENT, REOPEN, MOVED_OUT, MOVED_IN, BOOST_RESERVED, BOOST_RELEASED, ONE_OFF_ADDED, ONE_OFF_REMOVED
+    CLOSE_CREDIT, CLOSE_DEBIT, RECLOSE_ADJUSTMENT, REOPEN, MOVED_OUT, MOVED_IN, BOOST_RESERVED, BOOST_RELEASED, ONE_OFF_ADDED, ONE_OFF_REMOVED,
+
+    /** Interest on debt charged when a month was closed (Q67), and taken back when it was reopened (Q68). */
+    INTEREST_CHARGED, INTEREST_REVERSED,
 }
 
 data class HistoryRow(
@@ -173,6 +176,8 @@ class SurplusViewModel(
                     LedgerEntryType.BOOST_RELEASE -> HistoryKind.BOOST_RELEASED
                     LedgerEntryType.ONE_OFF_CREDIT -> HistoryKind.ONE_OFF_ADDED
                     LedgerEntryType.ONE_OFF_REVERSAL -> HistoryKind.ONE_OFF_REMOVED
+                    LedgerEntryType.INTEREST_CHARGE -> HistoryKind.INTEREST_CHARGED
+                    LedgerEntryType.INTEREST_REVERSAL -> HistoryKind.INTEREST_REVERSED
                 }
                 val counterpart = when (kind) {
                     HistoryKind.MOVED_OUT, HistoryKind.MOVED_IN -> e.relatedEntryId?.let(entries::get)?.pocket?.label(byId)
@@ -189,7 +194,7 @@ class SurplusViewModel(
                     month = e.sourceMonth ?: e.targetMonth,
                     counterpart = counterpart,
                     // The reopen marker is shown through the kind, not as a note.
-                    note = e.note?.takeIf { kind != HistoryKind.REOPEN },
+                    note = e.note?.takeIf { kind != HistoryKind.REOPEN && kind != HistoryKind.INTEREST_REVERSED },
                 )
             }
     }

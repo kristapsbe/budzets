@@ -28,7 +28,7 @@ Read these before changing behaviour:
   - Avoid unrelated refactors and new dependencies.
 - **Ask before building product behaviour that isn't settled.**
   - Put the question with a recommended option first.
-  - Record the answer in `IMPLEMENTATION_NOTES.md` as the next Q number (next: **Q67**).
+  - Record the answer in `IMPLEMENTATION_NOTES.md` as the next Q number (next: **Q71**).
   - Mark any answer it supersedes.
 - **Write up each change in `IMPLEMENTATION_NOTES.md`.**
   - Add a dated section with the decisions, deviations and verification.
@@ -65,7 +65,7 @@ echo "tests $(grep -ho '<testsuite [^>]*' $f/*.xml | grep -o ' tests="[0-9]*"' |
      "failed $(grep -ho '<testsuite [^>]*' $f/*.xml | grep -o ' failures="[0-9]*"\| errors="[0-9]*"' | tr -dc '0-9\n' | paste -sd+ - | bc)"
 ```
 
-Run the full suite **three times** before reporting a change as done; the last change ended at 614
+Run the full suite **three times** before reporting a change as done; the last change ended at 669
 tests.
 
 Known flakes:
@@ -80,7 +80,7 @@ Known flakes:
 | Package | What it holds |
 |---|---|
 | `domain` | Pure Kotlin with no Android code: `Money` in minor units, budget planning (the plan is the highest monthly equivalent of the targets), pace, the daily amount, month close (`MonthFinalizer`), the append-only surplus ledger (`domain/surplus`), and spending forecasts (`domain/forecast`). |
-| `data` | Room (`local`, DB version 3), repositories exposing `Flow`s, DataStore settings (`SettingsRepository`), and `backup`. |
+| `data` | Room (`local`, DB version 4), repositories exposing `Flow`s, DataStore settings (`SettingsRepository`), and `backup`. |
 | `ui` | Compose screens, each with a ViewModel; navigation in `ui/navigation/BudzetsApp.kt`. Shared pieces are in `ui/components` (`ErrorState`, `WarningText`, `SelectedMonth`, `rememberMoneyFormatter`). Chart drawing helpers are in `ui/history/MonthChartFrame.kt`. |
 | `widget` | Glance widget, reading the same repositories; `QuickAddActivity` is the widget's "+". |
 
@@ -98,6 +98,13 @@ Dependency wiring:
   - Debt comes out of the current month's figures while that month is open and has a budget
     (`MonthSummaryCalculator.withDebt`).
   - `closingEffect` uses `remaining`, so don't subtract debt a second time.
+- **Interest on debt** (Q67–Q70) is off until a rate is set in Settings.
+  - A close charges each pocket's interest on its average daily debt (`DebtInterest.forMonth`) as
+    `INTEREST_CHARGE` entries, and the closure records the rate. A re-close keeps both; a reopen
+    posts `INTEREST_REVERSAL`s.
+  - Interest entries are `isInterest`, not `isClosure`. Like closes, they count for their
+    `sourceMonth` (`belongsToSourceMonth`), not the day they were recorded.
+  - Only charged interest is debt. Open months show an estimate at today's rate.
 - **Closed months are frozen.** They read their budgets from the close snapshot, not live configs.
   Spending stays live, so editing an expense in a closed month flags "changed since closing".
 - **Deleted categories:**
@@ -115,7 +122,7 @@ Dependency wiring:
     to `BudzetsDatabase.MIGRATIONS`, and test it in `MigrationTest`.
   - There is deliberately no destructive fallback.
 - **Backup file:**
-  - Raise `BackupCodec.SCHEMA_VERSION` (now 3) and document it in `BackupFormat.kt`.
+  - Raise `BackupCodec.SCHEMA_VERSION` (now 4) and document it in `BackupFormat.kt`.
   - New fields need defaults, so older files still decode. Newer files are refused.
   - A restore replaces everything, so an old file clears new settings.
   - Update `BackupCodecTest` and `BackupRepositoryTest`.

@@ -85,6 +85,29 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `interest rates round-trip, and a version 3 file reads with interest off`() {
+        val charged = valid.copy(
+            settings = BackupSettings("EUR", interestRateBp = 1_250),
+            ledger = valid.ledger + BackupLedgerEntry("l3", "INTEREST_CHARGE", "food", 120, sourceMonth = "2026-03", createdAt = t),
+            monthClosures = valid.monthClosures.map { it.copy(interestRateBp = 1_250) },
+        )
+        assertEquals(charged, ok(decode(encode(charged))).data)
+
+        val v3 = edited({ root ->
+            JsonObject(
+                root.withData { data ->
+                    val closures = data.getValue("monthClosures").jsonArray.map { JsonObject(it.jsonObject - "interestRateBp") }
+                    JsonObject(data + ("settings" to JsonObject(mapOf("currencyCode" to JsonPrimitive("EUR")))) + ("monthClosures" to JsonArray(closures)))
+                } + ("schemaVersion" to JsonPrimitive(3)),
+            )
+        })
+        val backup = ok(decode(v3))
+        assertEquals(3, backup.schemaVersion)
+        assertEquals(null, backup.data.settings.interestRateBp)
+        assertEquals(listOf(null), backup.data.monthClosures.map { it.interestRateBp })
+    }
+
+    @Test
     fun `deletedAt round-trips, and a deleted category must have left plans`() {
         val deleted = valid.copy(categories = valid.categories + BackupCategory("gone", "Gone", null, 2, "2026-04", t, t, deletedAt = t))
         assertEquals(deleted, ok(decode(encode(deleted))).data)
@@ -181,6 +204,12 @@ class BackupCodecTest {
                 monthClosures = valid.monthClosures.map { m -> m.copy(categories = m.categories.map { it.copy(categoryId = "gone") }) },
             ),
             "duplicate month closure" to valid.copy(monthClosures = valid.monthClosures + valid.monthClosures),
+            "interest rate out of range" to valid.copy(settings = BackupSettings("EUR", interestRateBp = 10_001)),
+            "closure 2026-03#1: interest rate out of range" to valid.copy(monthClosures = valid.monthClosures.map { it.copy(interestRateBp = -1) }),
+            "ledger l3: INTEREST_CHARGE without a sourceMonth" to valid.copy(
+                ledger = valid.ledger + BackupLedgerEntry("l3", "INTEREST_CHARGE", "food", 120, createdAt = t),
+            ),
+            "ledger l1: FINALIZE_CREDIT without a sourceMonth" to valid.copy(ledger = valid.ledger.map { if (it.id == "l1") it.copy(sourceMonth = null) else it }),
         )
         for ((expected, data) in cases) {
             val failure = failure(decode(encode(data)))

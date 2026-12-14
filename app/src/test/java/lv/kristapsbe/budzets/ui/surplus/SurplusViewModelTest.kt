@@ -2,9 +2,11 @@ package lv.kristapsbe.budzets.ui.surplus
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.runTest
+import lv.kristapsbe.budzets.data.repository.SurplusRepository
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.ok
@@ -106,6 +108,35 @@ class SurplusViewModelTest : ViewModelTest() {
         val state = surplusVm().awaitReady { it.history.size == 2 }
         assertEquals(listOf(HistoryKind.REOPEN, HistoryKind.CLOSE_CREDIT), state.history.map { it.kind })
         assertEquals(null, state.history.first().note)
+    }
+
+    @Test
+    fun `interest charged and taken back shows in the pocket's breakdown and in history (Q67-Q68)`() = runTest {
+        // Fun has no budget, so February's €30 leaves it in debt through March.
+        val food = categories.create("Food")
+        val fun_ = categories.create("Fun")
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 10_000), ym("2026-02"))
+        expenses.add(eur(30), fun_.id, LocalDate.of(2026, 2, 4))
+        surplus.closeMonth(ym("2026-02")).ok()
+        settings.setInterestRate(InterestRate(1_200))
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = settings.interestRate)
+        rated.closeMonth(ym("2026-03")).ok()
+        val funPocket = SurplusPocket.Category(fun_.id)
+
+        val vm = SurplusViewModel(SavedStateHandle(), rated, categories, settings, clock).clearedAfterTest()
+        val charged = vm.awaitReady { it.history.any { row -> row.kind == HistoryKind.INTEREST_CHARGED } }
+        assertEquals(PocketBreakdown(eur(-30), interest = eur(0, -30)), charged.pockets.single { it.label.pocket == funPocket }.breakdown)
+        assertEquals(eur(30, 30), charged.debt)
+        val row = charged.history.single { it.kind == HistoryKind.INTEREST_CHARGED }
+        assertEquals(eur(0, -30), row.amount)
+        assertEquals(ym("2026-03"), row.month)
+
+        rated.reopenMonth(ym("2026-03")).ok()
+        val back = vm.awaitReady { it.history.any { row -> row.kind == HistoryKind.INTEREST_REVERSED } }
+        val reversed = back.history.single { it.kind == HistoryKind.INTEREST_REVERSED }
+        assertEquals(eur(0, 30), reversed.amount)
+        assertEquals(null, reversed.note)
+        assertEquals(eur(30), back.debt)
     }
 
     @Test

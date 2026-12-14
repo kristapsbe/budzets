@@ -3,13 +3,16 @@ package lv.kristapsbe.budzets.ui.overview
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import lv.kristapsbe.budzets.data.repository.SurplusRepository
 import lv.kristapsbe.budzets.domain.calculation.PaceStatus
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.ok
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.domain.ym
 import lv.kristapsbe.budzets.ui.ViewModelTest
 import org.junit.Assert.assertEquals
@@ -306,6 +309,41 @@ class OverviewViewModelTest : ViewModelTest() {
         assertEquals(eur(25), deleted.summary.otherDebt)
         assertEquals(eur(175), deleted.summary.overallAvailable)
         assertEquals(Money.ZERO, deleted.rows.single().summary.debt)
+    }
+
+    @Test
+    fun `interest follows the rate while a month is open, keeps its rate once closed, and later months have none (Q67)`() = runTest {
+        // February leaves Food €40 in debt; nothing is spent in March.
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-02"))
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 50_000), ym("2026-02"))
+        expenses.add(eur(540), food.id, LocalDate.of(2026, 2, 3))
+        surplus.closeMonth(ym("2026-02")).ok()
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = settings.interestRate)
+        val vm = OverviewViewModel(SavedStateHandle(), budgets, rated, categories, settings, expenses, clock).clearedAfterTest()
+        suspend fun ready(predicate: (OverviewUiState.Ready) -> Boolean) =
+            vm.uiState.awaitFirst { it is OverviewUiState.Ready && predicate(it) } as OverviewUiState.Ready
+
+        assertEquals(Money.ZERO, ready { it.interest != null }.interest!!.amount) // off
+
+        settings.setInterestRate(InterestRate(1_200))
+        assertEquals(eur(0, 40), ready { it.interest?.rate == InterestRate(1_200) }.interest!!.amount)
+        settings.setInterestRate(InterestRate(2_400))
+        val april = ready { it.interest?.rate == InterestRate(2_400) }.interest!!
+        assertEquals(InterestFigure(eur(0, 80), InterestRate(2_400), isCharged = false, mapOf(SurplusPocket.Category(food.id) to eur(0, 80))), april)
+
+        // March is closed at 24% (its €500 pays the debt off); then the rate drops.
+        rated.closeMonth(ym("2026-03")).ok()
+        settings.setInterestRate(InterestRate(600))
+        vm.previousMonth()
+        val march = ready { it.month == ym("2026-03") && it.interest?.isCharged == true }.interest!!
+        assertEquals(eur(0, 80), march.amount)
+        assertEquals(InterestRate(2_400), march.rate)
+
+        vm.nextMonth()
+        assertEquals(Money.ZERO, ready { it.month == ym("2026-04") && it.interest?.rate == InterestRate(600) }.interest!!.amount)
+        vm.nextMonth()
+        assertNull(ready { it.month == ym("2026-05") }.interest)
     }
 
     @Test

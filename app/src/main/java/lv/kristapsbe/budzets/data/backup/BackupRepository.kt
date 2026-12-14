@@ -17,6 +17,7 @@ import lv.kristapsbe.budzets.data.local.entity.MonthClosureCategoryEntity
 import lv.kristapsbe.budzets.data.local.entity.MonthClosureEntity
 import lv.kristapsbe.budzets.data.repository.SettingsRepository
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Outcome
 import java.io.File
 import java.io.IOException
@@ -53,10 +54,11 @@ class BackupRepository(
     suspend fun export(): ByteArray {
         val currency = settings.currency.first()
         val oneOffNote = settings.oneOffNote.first()
+        val interestRate = settings.interestRate.first()
         val data = db.withTransaction {
             val closureCategories = dao.monthClosureCategories().groupBy { it.month to it.revision }
             BackupData(
-                settings = BackupSettings(currency.code, oneOffNote),
+                settings = BackupSettings(currency.code, oneOffNote, interestRate.basisPoints.takeIf { !interestRate.isOff }),
                 categories = dao.categories().map { it.toBackup() },
                 budgetConfigs = dao.budgetConfigs().map { it.toBackup() },
                 expenses = dao.expenses().map { it.toBackup() },
@@ -115,6 +117,7 @@ class BackupRepository(
         }
         settings.replaceCurrency(CurrencySpec.of(data.settings.currencyCode))
         settings.setOneOffNote(data.settings.oneOffNote)
+        settings.setInterestRate(data.settings.interestRateBp?.let(::InterestRate) ?: InterestRate.OFF)
     }
 
     private suspend fun writeSafetyCopy(bytes: ByteArray) = withContext(Dispatchers.IO) {
@@ -185,10 +188,11 @@ private fun MonthClosureEntity.toBackup(categories: List<MonthClosureCategoryEnt
     overallBaseMinor = overallBaseMinor,
     overallDerived = overallDerived,
     categories = categories.map { BackupClosureCategory(it.categoryId, it.baseMinor, it.boostMinor, it.spentMinor) },
+    interestRateBp = interestRateBp,
 )
 
 private fun BackupMonthClosure.toEntity() =
-    MonthClosureEntity(month, revision, closedAt.epochMillis(), reopenedAt?.epochMillis(), overallBaseMinor, overallDerived)
+    MonthClosureEntity(month, revision, closedAt.epochMillis(), reopenedAt?.epochMillis(), overallBaseMinor, overallDerived, interestRateBp)
 
 private fun BackupClosureCategory.toEntity(closure: BackupMonthClosure) =
     MonthClosureCategoryEntity(closure.month, closure.revision, categoryId, baseMinor, boostMinor, spentMinor)

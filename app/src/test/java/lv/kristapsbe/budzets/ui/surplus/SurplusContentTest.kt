@@ -326,6 +326,24 @@ class SurplusContentTest {
     }
 
     @Test
+    fun `interest on debt is in the pocket's breakdown and in history, charged and taken back (Q67-Q68)`() {
+        val state = ready().copy(
+            saved = eur(0),
+            pockets = listOf(PocketRow(fun_, PocketBreakdown(eur(-30), interest = eur(0, -30)))),
+            history = listOf(
+                HistoryRow(LedgerEntryId("h1"), HistoryKind.INTEREST_REVERSED, LocalDate.of(2026, 4, 15), fun_, eur(0, 30), ym("2026-03"), null, null),
+                HistoryRow(LedgerEntryId("h2"), HistoryKind.INTEREST_CHARGED, LocalDate.of(2026, 4, 2), fun_, eur(0, -30), ym("2026-03"), null, null),
+            ),
+        )
+        compose.setContent { BudzetsTheme { SurplusContent(state, SurplusActions()) } }
+
+        val list = compose.onNode(hasScrollToIndexAction() and keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToNode(hasText("Interest −€0.30", substring = true))
+        list.performScrollToNode(hasText("Interest on debt, March 2026"))
+        list.performScrollToNode(hasText("Interest taken back, March 2026"))
+    }
+
+    @Test
     fun `a deleted category's pocket is marked in history`() {
         val clothes = PocketLabel(SurplusPocket.Category(CategoryId("clothes")), "Clothes", isArchived = true, isDeleted = true)
         val state = ready().copy(

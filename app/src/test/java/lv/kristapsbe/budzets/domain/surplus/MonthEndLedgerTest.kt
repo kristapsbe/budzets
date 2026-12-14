@@ -93,4 +93,16 @@ class MonthEndLedgerTest {
         val forDecember = entry(LedgerEntryType.ONE_OFF_CREDIT, SurplusPocket.Unallocated, eur(70), "2026-12-03T08:00", targetMonth = december)
         assertEquals(mapOf(SurplusPocket.Unallocated to eur(530)), endOfNovember(credit, reversal, late, forDecember))
     }
+
+    @Test
+    fun `a month's interest counts at its end whenever it was charged, a later month's never`() {
+        val balances = endOfNovember(
+            entry(LedgerEntryType.FINALIZE_DEBIT, FUN_POCKET, eur(40), "2026-11-02T10:00", sourceMonth = ym("2026-10")),
+            // November's interest (Q67), charged when it was closed in December.
+            entry(LedgerEntryType.INTEREST_CHARGE, FUN_POCKET, eur(1), "2026-12-02T10:00", sourceMonth = november),
+            // December closed early, with its interest.
+            entry(LedgerEntryType.INTEREST_CHARGE, FUN_POCKET, eur(2), "2026-12-20T10:00", sourceMonth = december),
+        )
+        assertEquals(mapOf(FUN_POCKET to eur(-41)), balances)
+    }
 }

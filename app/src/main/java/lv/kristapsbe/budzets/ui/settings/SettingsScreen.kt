@@ -52,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,10 +62,13 @@ import lv.kristapsbe.budzets.data.backup.BackupCodec
 import lv.kristapsbe.budzets.data.local.BudzetsDatabase
 import lv.kristapsbe.budzets.data.repository.SettingsRepository
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.canSwitchCurrency
 import lv.kristapsbe.budzets.ui.components.Banner
 import lv.kristapsbe.budzets.ui.components.ErrorState
 import lv.kristapsbe.budzets.ui.components.LoadingIndicator
+import lv.kristapsbe.budzets.ui.components.interestPercent
+import lv.kristapsbe.budzets.ui.components.interestRateText
 import lv.kristapsbe.budzets.util.dateTimeText
 import java.time.Instant
 import java.time.ZoneId
@@ -101,6 +105,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel(factory = SettingsVi
             onUndoRestore = viewModel::undoRestore,
             onCurrency = viewModel::setCurrency,
             onOneOffNote = viewModel::setOneOffNote,
+            onInterestRate = viewModel::setInterestRate,
         ),
         snackbarHostState = snackbar,
     )
@@ -115,6 +120,7 @@ data class SettingsActions(
     val onCurrency: (CurrencySpec) -> Unit = {},
     /** Blank clears the note. */
     val onOneOffNote: (String) -> Unit = {},
+    val onInterestRate: (InterestRate) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,6 +148,7 @@ private fun ReadyList(state: SettingsUiState.Ready, actions: SettingsActions, pa
     val locale = LocalConfiguration.current.locales[0]
     var pickCurrency by rememberSaveable { mutableStateOf(false) }
     var editNote by rememberSaveable { mutableStateOf(false) }
+    var editRate by rememberSaveable { mutableStateOf(false) }
     var confirmUndo by rememberSaveable { mutableStateOf(false) }
     val time = { at: Instant -> at.dateTimeText(zone, locale) }
 
@@ -204,6 +211,16 @@ private fun ReadyList(state: SettingsUiState.Ready, actions: SettingsActions, pa
                 modifier = Modifier.clickable(onClickLabel = stringResource(R.string.one_off_note_title)) { editNote = true },
             )
         }
+        item(key = "interest") {
+            Section(R.string.debt)
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_interest)) },
+                supportingContent = {
+                    Text(if (state.interestRate.isOff) stringResource(R.string.interest_off_hint) else interestRateText(state.interestRate))
+                },
+                modifier = Modifier.clickable(onClickLabel = stringResource(R.string.settings_interest)) { editRate = true },
+            )
+        }
         item(key = "budgets") {
             Section(R.string.settings_how_budgets_work)
             Paragraph(stringResource(R.string.how_budgets_work_text))
@@ -244,6 +261,13 @@ private fun ReadyList(state: SettingsUiState.Ready, actions: SettingsActions, pa
             initial = state.oneOffNote.orEmpty(),
             onConfirm = { editNote = false; actions.onOneOffNote(it) },
             onDismiss = { editNote = false },
+        )
+    }
+    if (editRate) {
+        InterestRateDialog(
+            initial = state.interestRate,
+            onConfirm = { editRate = false; actions.onInterestRate(it) },
+            onDismiss = { editRate = false },
         )
     }
     if (pickCurrency) {
@@ -366,6 +390,51 @@ private fun OneOffNoteDialog(initial: String, onConfirm: (String) -> Unit, onDis
 }
 
 const val ONE_OFF_NOTE_FIELD_TAG = "one_off_note"
+
+/**
+ * Edits the yearly interest on debt (Q67): a percentage with up to two decimals, 0 to 100. Saving
+ * it empty or at 0 turns interest off.
+ */
+@Composable
+private fun InterestRateDialog(initial: InterestRate, onConfirm: (InterestRate) -> Unit, onDismiss: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val start = if (initial.isOff) "" else interestPercent(initial, locale)
+    // Selected on open, so typing replaces it.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(start, selection = TextRange(0, start.length)))
+    }
+    val rate = InterestRate.parse(field.text)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_interest)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.interest_rate_hint), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = field,
+                    onValueChange = { field = it },
+                    label = { Text(stringResource(R.string.interest_rate_label)) },
+                    suffix = { Text(stringResource(R.string.interest_rate_suffix)) },
+                    singleLine = true,
+                    isError = rate == null,
+                    supportingText = if (rate == null) {
+                        { Text(stringResource(R.string.interest_rate_invalid)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag(INTEREST_RATE_FIELD_TAG),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { rate?.let(onConfirm) }, enabled = rate != null) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+const val INTEREST_RATE_FIELD_TAG = "interest_rate"
 
 @Composable
 private fun Section(title: Int) {

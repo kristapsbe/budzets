@@ -33,10 +33,13 @@ import lv.kristapsbe.budzets.domain.calculation.PaceCalculator
 import lv.kristapsbe.budzets.domain.model.Category
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.model.sumMoney
 import lv.kristapsbe.budzets.domain.surplus.ClosingSchedule
+import lv.kristapsbe.budzets.domain.surplus.DebtInterest
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntry
 import lv.kristapsbe.budzets.domain.surplus.SurplusLedger
 import lv.kristapsbe.budzets.ui.components.MonthStates
@@ -103,6 +106,11 @@ sealed interface OverviewUiState {
          * and later months.
          */
         val surplusAtEndOf: YearMonth? = null,
+        /**
+         * The month's interest on debt (Q67): what its close charged, or for a month up to the
+         * current one that isn't closed, what closing it now would charge. null for later months.
+         */
+        val interest: InterestFigure? = null,
     ) : OverviewUiState {
 
         /** Asked of the budget before debt: debt as large as the budget is "over", not "no budget". */
@@ -150,33 +158,38 @@ class OverviewViewModel(
         /** Per pocket as posted. Deleted categories are merged once the categories are known. */
         val ledger: List<LedgerEntry>,
         val oneOffTotal: Money,
+        /** The closed months with the rate each was charged interest at (Q67). */
+        val closedRates: Map<YearMonth, InterestRate?>,
     )
 
     private fun observeMonth(month: YearMonth) =
         combine(
             // One subscription each: the close status and the surplus balances share the ledger and summary.
-            combine(budgets.observeMonthSummary(month), surplus.ledger, surplus.closedMonths) { summary, ledger, closed ->
+            combine(budgets.observeMonthSummary(month), surplus.ledger, surplus.closedRates) { summary, ledger, closedRates ->
+                val closed = closedRates.keys
                 val status = when {
                     month !in closed -> CloseStatus.OPEN
                     surplus.hasChangesSinceClosing(ledger, summary) -> CloseStatus.CHANGED_SINCE_CLOSING
                     else -> CloseStatus.CLOSED
                 }
                 val oneOffs = SurplusLedger.activeOneOffs(ledger).filter { it.targetMonth == month }
-                MonthFigures(summary, status, closed, ledger, oneOffs.map { it.amount }.sumMoney())
+                MonthFigures(summary, status, closed, ledger, oneOffs.map { it.amount }.sumMoney(), closedRates)
             },
             categories.categories,
-            combine(settings.currency, settings.lastBackupAt, expenses.hasMonetaryData) { currency, lastBackup, hasData ->
-                currency to BackupReminder.due(lastBackup, hasData, clock.instant())
+            combine(settings.currency, settings.lastBackupAt, expenses.hasMonetaryData, settings.interestRate) { currency, lastBackup, hasData, rate ->
+                Triple(currency, BackupReminder.due(lastBackup, hasData, clock.instant()), rate)
             },
             budgets.configs,
             // Per day rather than for today alone: this flow outlives the date it was built on, and
             // today is read at each emission. A past month is never current again, so it skips the query.
             if (month < YearMonth.now(clock)) flowOf(emptyMap<LocalDate, Money>()) else expenses.observeDailySpending(month),
-        ) { (plain, status, closed, ledger, oneOffTotal), allCategories, (currency, backupReminder), configs, byDay ->
+        ) { figures, allCategories, (currency, backupReminder, rate), configs, byDay ->
+            val (plain, status, closed, ledger, oneOffTotal) = figures
             val today = LocalDate.now(clock)
             val current = YearMonth.from(today)
             val deleted = allCategories.filter { it.isDeleted }.map { it.id }.toSet()
-            val balances = SurplusLedger.balances(SurplusLedger.merged(ledger, deleted))
+            val merged = SurplusLedger.merged(ledger, deleted)
+            val balances = SurplusLedger.balances(merged)
             // Q43: debt comes out of the month under way; every other month reads as it was.
             val summary = MonthSummaryCalculator.withDebt(plain, balances, current, closed)
             // Q63, Q65: a past month's surplus card shows its own end, closed or not, so a month before
@@ -184,6 +197,11 @@ class OverviewViewModel(
             val isClosed = month in closed
             val atEnd = isClosed || month < current
             val shown = if (atEnd) monthEndBalances(ledger, month, allCategories) else balances
+            val interest = when {
+                isClosed -> InterestFigure.charged(ledger, month, figures.closedRates[month])
+                month <= current -> InterestFigure.estimate(DebtInterest.forMonth(merged, month, rate, clock.zone))
+                else -> null
+            }
             OverviewUiState.Ready(
                 month = month,
                 isCurrentMonth = month == current,
@@ -203,6 +221,7 @@ class OverviewViewModel(
                 daily = PaceCalculator.dailyAllowance(summary, today, byDay[today] ?: Money.ZERO),
                 debt = SurplusLedger.owed(shown),
                 surplusAtEndOf = month.takeIf { atEnd },
+                interest = interest,
             ) as OverviewUiState
         }.catch { emit(OverviewUiState.Error(it.message)) }
 
