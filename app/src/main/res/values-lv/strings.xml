@@ -452,6 +452,33 @@
     <string name="forecast_legend_range">Iespējamais diapazons</string>
     <string name="forecast_legend_month_end">Paredzamās mēneša beigas</string>
 
+    <!-- Interest on debt (Q67–Q70) -->
+    <string name="interest_rate_value">%1$s %% gadā</string>
+    <string name="interest_rate_off">Izslēgti</string>
+    <string name="settings_interest">Procenti par parādu</string>
+    <string name="interest_off_hint">Izslēgti. Iestatiet gada likmi, lai maksātu sev procentus par parādu.</string>
+    <string name="interest_rate_hint">Katrs mēnesis ar parādu maksā divpadsmito daļu no šīs gada likmes, rēķinot no mēneša vidējā parāda. Procentus pieskaita parādam, kad mēnesi noslēdz. Noslēgtie mēneši patur likmi, ar kādu tie tika noslēgti. Atstājiet tukšu vai 0, lai tos izslēgtu.</string>
+    <string name="interest_rate_label">Gada likme</string>
+    <string name="interest_rate_suffix" formatted="false">% gadā</string>
+    <string name="interest_rate_invalid">Ievadiet likmi no 0 līdz 100, ar ne vairāk kā diviem cipariem aiz komata</string>
+    <string name="breakdown_interest">Procenti %1$s</string>
+    <string name="history_interest">Procenti par parādu: %1$s</string>
+    <string name="history_interest_reversed">Procenti atcelti: %1$s</string>
+    <string name="close_line_interest">Procenti par parādu: %1$s</string>
+    <string name="close_interest_estimate">%1$s no šī mēneša vidējā parāda. Tiek pieskaitīti parādam, kad mēnesi noslēdz.</string>
+    <string name="close_interest_charged">Pieskaitīti parādam ar likmi %1$s, kad mēnesis tika noslēgts</string>
+    <string name="overview_interest_estimate">Procenti par šo mēnesi: aptuveni %1$s</string>
+    <string name="overview_interest_charged">Par šo mēnesi pieskaitīti procenti: %1$s</string>
+    <string name="interest_legend_past_year">Pēdējie 12 mēneši</string>
+    <string name="interest_legend_overall">Kopā</string>
+    <string name="interest_month_charged">Pieskaitīti procenti: %1$s</string>
+    <string name="interest_month_would_charge">Procenti, ja noslēgtu tagad: %1$s</string>
+    <string name="interest_month_none">Procentu nav</string>
+    <string name="interest_totals">Pēdējos 12 mēnešos: %1$s · Kopā: %2$s</string>
+    <string name="interest_lines_same">Kamēr procenti nav vecāki par gadu, abas līnijas sakrīt.</string>
+    <string name="history_surplus_part_interest">Procenti par parādu: %1$s</string>
+    <!-- end interest -->
+
     <string-array name="starter_categories">
         <item>Pārtika</item>
         <item>Ēšana ārpus mājām</item>

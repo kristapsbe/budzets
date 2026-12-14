@@ -30,6 +30,7 @@ import lv.kristapsbe.budzets.domain.model.Outcome
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.model.sumMoney
 import lv.kristapsbe.budzets.domain.surplus.ClosureError
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.ui.surplus.PocketLabel
 import lv.kristapsbe.budzets.ui.surplus.label
 import lv.kristapsbe.budzets.ui.surplus.pocketOrder
@@ -55,6 +56,8 @@ enum class MonthStatus {
  * @property balanceBefore the pocket's balance now, for a month that isn't closed, so the line can
  *   say what closing does to its debt (Q43). null once the month is closed, when the balance
  *   already holds this month's effect, and for a deleted category, whose money counts elsewhere.
+ * @property interest the interest on the pocket's debt the month charged, or closing it now would
+ *   charge (Q67); a positive amount, or zero.
  */
 data class CloseLine(
     val label: PocketLabel,
@@ -62,11 +65,12 @@ data class CloseLine(
     val effect: Money,
     val pending: Money,
     val balanceBefore: Money? = null,
+    val interest: Money = Money.ZERO,
 ) {
-    /** What closing does to the pocket's debt, if anything. */
+    /** What closing does to the pocket's debt, if anything. The interest charged with it is debt first. */
     val debtChange: DebtChange?
         get() {
-            val before = balanceBefore ?: return null
+            val before = (balanceBefore ?: return null) - interest
             val after = before + effect
             return when {
                 before.isNegative && effect.isPositive ->
@@ -104,9 +108,13 @@ sealed interface MonthCloseUiState {
         val wasReopened: Boolean,
         val hasBudget: Boolean,
         val lines: List<CloseLine>,
+        /** What the month gives the surplus once closed, its interest included. */
         val netEffect: Money,
+        /** What closing again would post; interest is never charged again (Q67). */
         val pendingNet: Money,
         val isWorking: Boolean,
+        /** What the month's close charged in interest on debt, or closing it now would charge (Q67). */
+        val interest: InterestFigure = NO_INTEREST,
     ) : MonthCloseUiState
 }
 
@@ -121,6 +129,8 @@ sealed interface CloseEvent {
     data class ReopenRefused(val pockets: List<Pair<PocketLabel, Money>>) : CloseEvent
     data object Failed : CloseEvent
 }
+
+private val NO_INTEREST = InterestFigure(Money.ZERO, null, isCharged = false)
 
 /** The month-end review: preview, close, close again, and reopen. Route argument: `month`. */
 class MonthCloseViewModel(
@@ -159,7 +169,9 @@ class MonthCloseViewModel(
         // Only a month that can be closed now has a "before": a closed one is already in the
         // balances, and a future one can't be closed.
         val closesNow = !isClosed && month <= current
-        val pockets = (review.summary.categories.keys.map { SurplusPocket.Category(it) } + review.target.keys + review.recorded.keys)
+        // A month that can't be closed yet has no interest to show.
+        val interest = if (month <= current) state.interest else NO_INTEREST
+        val pockets = (review.summary.categories.keys.map { SurplusPocket.Category(it) } + review.target.keys + review.recorded.keys + interest.perPocket.keys)
             .distinct()
             .sortedWith(pocketOrder(all))
         val lines = pockets.map { pocket ->
@@ -171,6 +183,7 @@ class MonthCloseViewModel(
                 effect = review.target[pocket] ?: Money.ZERO,
                 pending = pending[pocket] ?: Money.ZERO,
                 balanceBefore = if (closesNow && !label.isDeleted) balances[pocket] ?: Money.ZERO else null,
+                interest = interest.perPocket[pocket] ?: Money.ZERO,
             )
         }
         val latest = state.latest
@@ -189,9 +202,10 @@ class MonthCloseViewModel(
             wasReopened = latest?.isClosed == false,
             hasBudget = review.summary.overallEffective.isPositive,
             lines = lines,
-            netEffect = review.target.values.sumMoney(),
+            netEffect = review.target.values.sumMoney() - interest.amount,
             pendingNet = pending.values.sumMoney(),
             isWorking = busy,
+            interest = interest,
         )
     }
 

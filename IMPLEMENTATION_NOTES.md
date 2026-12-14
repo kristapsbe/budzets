@@ -3133,6 +3133,240 @@ from how a debug build runs its first frame, and a release build stays far below
 - **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets. No release build: no
   new class needs a keep rule, and the history screen isn't profiled.
 
+## Interest on debt (2026-12-14)
+
+- **Asked for:** a "metagame" on debt, to discourage taking more on:
+  - a yearly interest rate that can be set
+  - the current month's interest shown as an estimate that follows the rate
+  - closed months keeping their interest and the rate it was charged at
+  - closing a month that accrued interest adds it to the debt
+  - each month saying plainly that it accrued interest
+  - a 4th chart with two lines: interest over the past 12 months and overall
+- This changes the ledger model, so the questions went to the owner first. **Q67–Q70**, all the
+  recommended options:
+  - **Q67, what interest is charged on:** the average daily debt over the month, pocket by pocket.
+    A Pay off mid-month cuts it.
+    - The other options were the debt at the end of the month, or the debt at its start.
+  - **Q68, reopening:** takes the month's interest back with the rest of its close. The month is
+    open again, so it shows an estimate at today's rate, and closing it again charges at the rate
+    then in force. The reopen refusal rule is unchanged (see Open questions).
+    - The other option kept the interest through a reopen.
+  - **Q69, which pocket is charged:** each pocket in debt is charged its own interest. A deleted
+    category's debt counts as Unallocated's, as balances already treat it (`SurplusLedger.merged`).
+    - The other option charged everything to Unallocated.
+  - **Q70, the chart:** closed months show what they charged. Open months, the current one
+    included, show what closing them now would charge at today's rate, with hollow dots. The chart
+    is hidden until a rate is set or interest has been charged.
+    - The other option drew closed months only.
+- **The rate:**
+  - A percentage a year from 0 to 100 with up to two decimals, stored as basis points
+    (`domain/model/InterestRate.kt`). The parser takes "12", "12.5" or "12,5", with or without a
+    trailing "%". Blank or 0 means off.
+  - It is off until set, so nothing changes for anyone who doesn't set one. Turning it off removes
+    the DataStore key (`debt_interest_rate_bp`).
+  - The rate in force when a month is closed applies to its whole month, and the closure records
+    it. Months closed before this change have no rate (null); months closed while it is off record
+    0.
+- **The formula** (`DebtInterest.forMonth`):
+  - For each pocket, add up its debt at the end of each day of the month in the clock's zone, then
+    multiply by rate ÷ (12 × days in the month) and round half-up to the minor unit. A debt held
+    all month therefore costs exactly a twelfth of the yearly rate.
+  - A pocket whose interest rounds to nothing gets no entry, because ledger amounts must be
+    positive.
+  - The daily walk follows `paidOff`'s convention. The month starts from every close and interest
+    charge of an *earlier* month (by `sourceMonth`, whenever it was recorded), plus every other
+    entry recorded before the 1st. Each day then applies the other entries recorded on it. Closes
+    and interest of this month or a later one never count.
+  - Days after today stay at today's debt, since nothing can be recorded on them yet. That is the
+    estimate, and closing the current month early charges it.
+  - Interest that has been charged is debt, so the next month charges interest on it.
+- **Charged once per close:**
+  - A close posts interest (`INTEREST_CHARGE`, with the month as `sourceMonth`) only while the
+    month has no net interest.
+  - A re-close after changes neither charges again nor changes the rate. Its new revision copies
+    the rate from the one before.
+  - A reopen posts an `INTEREST_REVERSAL` for each pocket's net interest, on the pocket it was
+    charged to. The next close then charges again at the rate in force.
+- **Ledger:**
+  - The new types `INTEREST_CHARGE(-1)` and `INTEREST_REVERSAL(+1)` are `isInterest`, not
+    `isClosure`. So `closureNet`, `closingEffect` and the "changed since closing" check are
+    unchanged.
+  - `belongsToSourceMonth` (a close or interest) replaces `isClosure` in `atEndOf` and `paidOff`.
+    November's interest, charged on 2 December, is November's at its end, and isn't read as a rise
+    in December's debt.
+  - `PocketBreakdown.interest` is part of `available`.
+- **Deviation:** the reopen check now leaves the month's own interest out of the balances it reads.
+  The reopen takes that interest back in the same step. Counting it would refuse a reopen that was
+  allowed before interest existed: a pocket that still holds exactly what the close credited, less
+  the interest, would read as short by the interest. The rule itself, refusing when a close credit
+  has been moved or reserved, is unchanged.
+- **What it changes, and what it doesn't:**
+  - Only interest already charged is debt. It comes off the open month under way like any other
+    debt (Q43), through the balances. The Overview's "left", the pace, the daily amount and the
+    widget have no new code.
+  - The surplus chart counts each month's interest in its result: charged for closed months, the
+    estimate for open ones (it shows "if closed now", as in Q55). The running total therefore
+    still matches the ledger. `MonthSurplus.interest` is zero or negative, and `closing` leaves it
+    out.
+  - Forecast months and later months have no interest.
+- **Screens:**
+  - **Settings:** a "Debt" section with an "Interest on debt" row reading "Off. Set a yearly
+    rate…" or "12.5% a year". It opens a dialog with a "Yearly rate" field ("% a year" suffix,
+    decimal keyboard), a paragraph on how it works, and an error for anything that doesn't parse,
+    which also disables Save.
+  - **Overview:** a line under Debt on the surplus card. For an open month up to the current one:
+    "Interest for this month: about €0.40 (12% a year)". For a closed month: "Interest charged
+    for this month: €0.40 (12% a year)", at its locked rate, or without a rate if it was closed
+    before this change. It isn't shown when there is nothing to charge, or for later months.
+  - **Month close:**
+    - Each pocket in debt has a line "Interest on its debt: €0.40". The debt sentence counts the
+      interest ("Pays off its €40.40 debt").
+    - An "Interest on debt −€0.40" row above the total, with "12% a year, on this month's average
+      debt. Added to the debt when you close the month." or "Added to the debt at 12% a year when
+      the month was closed".
+    - The net includes the interest. A future month shows none.
+  - **Surplus tab:** history rows "Interest on debt, November 2026" and "Interest taken back,
+    November 2026" (the reversal hides the reopen note, as a reopen does). The pocket breakdown has
+    "Interest −€0.30".
+  - **Charts, the 4th chart:** "Interest on debt", after the surplus chart's key and before the
+    month breakdown, so selecting a month doesn't move it.
+    - It shares the months, scroll, selection and y-axis width with the charts above. Later months
+      are laid out empty.
+    - Two 2dp lines with ringed dots: "Past 12 months" (the month and the 11 before it) in
+      `ChartColors.negative`, since it's money taken from the surplus, and "Overall" in the text
+      colour, like the surplus total. Months not closed yet have hollow dots, keyed "Not closed
+      yet".
+    - The scale runs from zero to the highest overall total.
+    - Until interest is more than a year old the two lines are one. The past year's is drawn on
+      top, and "Until interest is more than a year old, both lines are the same." says so.
+    - Each month has a TalkBack description: "March 2026: Interest charged: €1.20 (12% a year).
+      Past 12 months: €1.20 · Overall: €1.20". The breakdown repeats the same two lines.
+    - The breakdown's surplus split ("Closing the month", "Boosts…") gains "Interest on debt:
+      −€1.20".
+    - Colours, checked with the dataviz skill's validator against `onSurface`: the red against the
+      text colour has a colour-blind ΔE of 30.8 (light) and 24.6 (dark), normal-vision ΔE of 44.1
+      and 29.0, and passing contrast. Its lightness-band and chroma checks fail only for the
+      neutral ink, which is the existing total line's colour. The lines also differ by key and by
+      the words under the chart, so colour isn't the only signal.
+- **Persistence:**
+  - **Database 4:** `month_closures.interestRateBp INTEGER`, nullable (`MIGRATION_3_4`, schema
+    `4.json`). The ledger types are stored as text, so they need no column.
+  - **Backup format 4:** `settings.interestRateBp` and `monthClosures[].interestRateBp`, both
+    optional. A version 3 file restores with interest off and no rates. The validator refuses a
+    rate out of range, and a close or interest entry without a `sourceMonth`.
+  - **Settings:** `SettingsRepository.interestRate` (a stored value out of range reads as off) and
+    `setInterestRate`.
+  - `SurplusRepository` takes the rate as a `Flow` (default off), wired from settings in
+    `AppContainer`. `closeMonth` reads the rate before its transaction and works the interest out
+    from the merged ledger inside it. `observeCloseState` carries the month's `InterestFigure`, and
+    `closedRates` gives each closed month's rate.
+- **Code:**
+  - New `domain/model/InterestRate.kt`, `domain/surplus/DebtInterest.kt` (`MonthInterest`,
+    `InterestFigure`, `DebtInterest`), `domain/surplus/InterestHistory.kt` and
+    `ui/history/InterestChart.kt`.
+  - `Ledger.kt`: `interestNet`, `interestByMonth`, the types and `belongsToSourceMonth`.
+    `MonthFinalizer.close(…, interest)` and `reopen`. `SurplusHistory.months(…, interestEstimates)`.
+  - `ui/components/Formatters.kt`: `interestPercent`, `interestRateText` and `interestAmountText`.
+  - `SurplusDao.observeClosedRates`.
+- **Strings:** 24 new, in both languages, plus `amount_with_rate` ("%1$s (%2$s)"), which isn't
+  translated. `interest_rate_suffix` is `formatted="false"`, since its "%" isn't a placeholder.
+  The Latvian joins the translation awaiting the owner's read:
+  - "Procenti par parādu" (the setting, the chart's heading and the history rows), "%1$s %% gadā",
+    "Izslēgti", "Gada likme", "% gadā"
+  - "Katrs mēnesis ar parādu maksā divpadsmito daļu no šīs gada likmes, rēķinot no mēneša vidējā
+    parāda. …"
+  - "Procenti par šo mēnesi: aptuveni %1$s", "Par šo mēnesi pieskaitīti procenti: %1$s"
+  - "Pēdējie 12 mēneši", "Kopā", "Pieskaitīti procenti: %1$s", "Procenti, ja noslēgtu tagad:
+    %1$s", "Procentu nav", "Kamēr procenti nav vecāki par gadu, abas līnijas sakrīt."
+  - "Procenti atcelti: %1$s", "Pieskaitīti parādam ar likmi %1$s, kad mēnesis tika noslēgts"
+- **Baseline Profiles:** not regenerated. 32 rules in each file were rewritten from `javap`, and 4
+  added:
+  - the constructors of `SurplusRepository`, `OverviewUiState$Ready`, `MonthFigures`,
+    `SettingsActions` and `SettingsUiState$Ready`
+  - `SurplusShortcut` and its lambda (new hash `rPkRD4M`)
+  - `OverviewViewModel$observeMonth$1–3`'s `invoke`s
+  - Settings: the list's lambdas, renumbered from `$10` to `$13`; the undo dialog's state, moved
+    from `$6`/`$7` to `$9`/`$10`; and `SettingsScreen$lambda$15`
+  - `SettingsViewModel$uiState$1–3`, which became `$2–4`, plus the new `$1`
+  - Every rule in an app class now matches the compiled code except `MonthPager$lambda$9`, which
+    was already out of date on `main`. D8's synthetic lambdas can't be checked this way.
+- **Verified:**
+  - 669 tests (55 new), three clean full runs:
+    - `DebtInterestTest` (new, 11):
+      - a constant debt of €120 at 12% costs €1.20
+      - a Pay off on the 16th halves it to €0.60, and a partial one on the 10th gives €0.78
+      - each pocket on its own, with half-up rounding
+      - a deleted category's debt charged to Unallocated
+      - an earlier month's close recorded mid-month is carried in; the month's own and later
+        closes are not
+      - charged interest compounds; a reversal cancels it
+      - days are the zone's, a rate of 0 charges nothing, and `charged`/`interestByMonth`
+    - `MonthFinalizerInterestTest` (new, 7):
+      - a close charges and records the rate
+      - with nothing to charge the rate is still recorded, 0 when off
+      - a re-close keeps the interest and the rate, including for a month closed before this
+        change
+      - a reopen reverses it, and the next close charges at the new rate
+      - the reopen check leaves the month's own interest out, and the refusal is unchanged
+    - `InterestHistoryTest` (new, 5) and `InterestRateTest` (new, 4): the 12-month window,
+      overall, estimates; the parser and its limits.
+    - `PaidOffTest`, `MonthEndLedgerTest` and `SurplusHistoryTest`: interest counts for its
+      `sourceMonth`, and the running total matches the ledger with interest in it.
+    - `MigrationTest`: 3 to 4 keeps a closure, with no rate.
+    - `BackupCodecTest` and `BackupRepositoryTest`: a format 4 round trip, rates travelling with a
+      backup, a format 3 file restoring with interest off, and the validator's new refusals.
+    - `SurplusRepositoryTest`: the estimate follows the rate, a close locks it, a reopen estimates
+      again, and a re-close charges at the new rate. Without a rate nothing is charged.
+    - `PersistenceAndSettingsTest` and `SettingsViewModelTest`: the setting.
+    - Content and ViewModel tests for Settings (the dialog, "12,5", 101 refused, blank turns it
+      off), the Overview, month close, the Surplus tab and the charts (shown or hidden, the
+      lines' note, TalkBack, the breakdown).
+  - Lint: 0 errors; its 2 warnings are the version notices.
+  - **Emulator** `Medium_Phone_API_37.0`, headless and `-read-only`, on 14 December.
+    Seed: a format 4 backup written by a temporary Robolectric test with a moving clock (deleted
+    afterwards), restored through Downloads.
+    - Budget €1,000 (Food €600, Fun €400) from September 2025. Each month Food spent €550 and Fun
+      €480, Fun got €50 from all surplus on the 10th, and the month was closed on the 2nd of the
+      next. The rate was 10% in 2025 and 12% from January. December so far: Food €200, Fun €150,
+      a payoff on the 10th.
+    - **Overview, December:** "Interest for this month: about €4.99 (12% a year)" under Debt
+      €484.69, matching (9 × €534.69 + 22 × €484.69) ÷ 31 × 1%. Setting 6% changed it to "about
+      €2.50 (6% a year)". November still read "Interest charged for this month: €4.65 (12% a
+      year)" and June "€2.97 (12% a year)".
+    - **Settings:** the "Debt" section and "12% a year"; the dialog opens with the rate selected,
+      a "% a year" suffix and a number keyboard. About reads "Data version 4 · backup format 4".
+    - **Charts:** the 4th chart after the surplus chart's key, red past-year line over the overall
+      line, the two parting after the first year, and December's hollow dots. Its key and the
+      "Not closed yet" entry. TalkBack: "October 2025: Interest charged: €0.37 (10% a year).
+      Past 12 months: €0.37 · Overall: €0.37" and "December 2026 (so far): Interest if closed now:
+      €2.50 (6% a year). …". The breakdown's surplus split had "Interest on debt: −€2.50".
+    - **Closing December** after another €300 of Fun spending: the close screen read "Leaves it
+      €537.19 in debt", "Interest on its debt: €2.50", the "Interest on debt −€2.50" row with "6%
+      a year, on this month's average debt…", and a net of +€347.50. After closing, Debt was
+      €537.19, with "Interest charged for this month: €2.50 (6% a year)".
+    - **Locked, then reopened:** at 24% the closed month still read 6%, and its review "Added to
+      the debt at 6% a year when the month was closed". Reopening put Debt back to €484.69, and
+      the estimate became "about €9.98 (24% a year)". The Surplus tab listed "Interest on debt,
+      December 2026 −€2.50", "Interest taken back, December 2026", and Fun's breakdown
+      "Interest −€34.69".
+    - **Latvian, dark mode, font scale 1.5:** "Procenti par šo mēnesi: aptuveni 9,98 € (24 %
+      gadā)", the chart's heading and key ("Pēdējie 12 mēneši", "Kopā", "Vēl nav noslēgts") and
+      the breakdown all readable; long lines wrap.
+    - **Upgrade from `main`:** its APK, built in a temporary worktree, restored the same data as a
+      format 3 file (rates and interest entries removed, checksum recomputed): "Data version 3 ·
+      backup format 3". Installing this build over it opened without error on "Data version 4 ·
+      backup format 4", with interest off, no interest line and no 4th chart. Setting 12% showed
+      "about €4.65" and the chart, with "Until interest is more than a year old, both lines are
+      the same."
+    - **Release build** (R8, throwaway keystore outside the repo, deleted afterwards): restored the
+      format 4 file with its 12% rate. The Overview estimate, the chart's TalkBack descriptions
+      and a close of December (+€250 paying off part of Fun's debt, "Interest on its debt: €4.99")
+      all worked, and Debt then read "Interest charged for this month: €4.99 (12% a year)".
+- **Not verified:** a real phone, TalkBack spoken aloud, landscape and tablets. The widget wasn't
+  looked at: it has no new code, and charged interest reaches it through the balances like any
+  debt. The Baseline Profiles' effect on startup wasn't measured (they were hand-edited, not
+  regenerated or benchmarked).
+
 ## Open questions
 
 - Reopening a month that paid off a debt (see "Debt, and amounts that aren't set"): change the

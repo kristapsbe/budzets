@@ -2,9 +2,11 @@ package lv.kristapsbe.budzets.ui.history
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.runTest
+import lv.kristapsbe.budzets.data.repository.SurplusRepository
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.ok
@@ -349,5 +351,39 @@ class SpendingHistoryViewModelTest : ViewModelTest() {
         categories.archive(food.id, ym("2026-04"))
         val series = viewModel().awaitReady { it.series.isNotEmpty() }.series.single()
         assertTrue(series.isArchived)
+    }
+
+    @Test
+    fun `the interest chart shows once a rate is set, estimating open months and keeping what closed ones charged (Q70)`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 50_000), ym("2026-01"))
+        expenses.add(eur(540), food.id, LocalDate.of(2026, 2, 3))
+        surplus.closeMonth(ym("2026-02")).ok() // Food owes €40; closed with interest off
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = settings.interestRate)
+        val vm = SpendingHistoryViewModel(SavedStateHandle(), budgets, categories, settings, rated, expenses, clock).clearedAfterTest()
+
+        assertNull(vm.awaitReady().interest)
+
+        settings.setInterestRate(InterestRate(1_200))
+        val estimated = vm.awaitReady { it.interest != null }.interest!!
+        assertEquals(listOf(ym("2026-02"), ym("2026-03"), ym("2026-04")), estimated.map { it.month })
+        // €40 owed all of March and April so far: €0.40 a month at 12%.
+        assertEquals(listOf(Money.ZERO, eur(0, 40), eur(0, 40)), estimated.map { it.amount })
+        assertEquals(listOf(true, false, false), estimated.map { it.isClosed })
+        assertEquals(listOf(InterestRate.OFF, InterestRate(1_200), InterestRate(1_200)), estimated.map { it.rate })
+        assertEquals(listOf(Money.ZERO, eur(0, 40), eur(0, 80)), estimated.map { it.overall })
+
+        // March is closed (its €500 pays the debt off), then the rate doubles.
+        rated.closeMonth(ym("2026-03")).ok()
+        settings.setInterestRate(InterestRate(2_400))
+        val state = vm.awaitReady { s -> s.interest?.lastOrNull()?.rate == InterestRate(2_400) && s.interest?.get(1)?.isClosed == true }
+        val march = state.interest!![1]
+        assertEquals(eur(0, 40), march.amount)
+        assertEquals(InterestRate(1_200), march.rate)
+        assertEquals(Money.ZERO, state.interest!![2].amount)
+        // The surplus chart counts it in March's result.
+        assertEquals(eur(0, -40), state.surplus[1].interest)
+        assertEquals(eur(499, 60), state.surplus[1].result)
     }
 }

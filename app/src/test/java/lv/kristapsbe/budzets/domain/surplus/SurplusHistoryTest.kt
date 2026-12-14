@@ -254,5 +254,39 @@ class SurplusHistoryTest {
         val removed = listOf(credit, entry(LedgerEntryType.ONE_OFF_REVERSAL, eur(100), target = may).copy(relatedEntryId = credit.id))
         assertTrue(SurplusHistory.later(removed, april, ym("2027-04"), eur(0)).isEmpty())
     }
-}
 
+    @Test
+    fun `interest counts in its month, charged when closed and the estimate when not, and the total follows the ledger`() {
+        val ledger = listOf(
+            entry(LedgerEntryType.FINALIZE_CREDIT, eur(100), source = march),
+            entry(LedgerEntryType.FINALIZE_DEBIT, eur(150), FOOD_POCKET, source = march),
+            entry(LedgerEntryType.INTEREST_CHARGE, eur(2), FOOD_POCKET, source = march),
+            entry(LedgerEntryType.FINALIZE_DEBIT, eur(10), FOOD_POCKET, source = april),
+            entry(LedgerEntryType.INTEREST_CHARGE, eur(1, 50), FOOD_POCKET, source = april),
+        )
+        val months = SurplusHistory.months(
+            listOf(
+                summary(march, eur(500), Category(FOOD, eur(400), eur(550))),
+                summary(april, eur(400), Category(FOOD, eur(400), eur(410))),
+                summary(may, eur(400), Category(FOOD, eur(400), eur(300))),
+            ),
+            ledger,
+            setOf(march, april),
+            // A closed month's estimate is ignored: it takes what it was charged.
+            interestEstimates = mapOf(april to eur(99), may to eur(1, 60)),
+        )
+        assertEquals(listOf(eur(-2), eur(-1, -50), eur(-1, -60)), months.map { it.interest })
+        assertEquals(listOf(eur(-52), eur(-11, -50), eur(98, 40)), months.map { it.result })
+        assertEquals(listOf(eur(-50), eur(-10), eur(100)), months.map { it.closing })
+        // With every finished month closed, the total before May is the ledger's.
+        assertEquals(ledger.map { it.signedAmount }.sumMoney(), months[1].runningTotal)
+    }
+
+    @Test
+    fun `an open month with no budget shows only its estimated interest`() {
+        val month = SurplusHistory.months(listOf(summary(may, null)), emptyList(), emptySet(), mapOf(may to eur(1))).single()
+        assertEquals(eur(-1), month.result)
+        assertEquals(Money.ZERO, month.closing)
+        assertNull(SurplusHistory.months(listOf(summary(may, null)), emptyList(), emptySet()).single().result)
+    }
+}

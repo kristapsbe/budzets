@@ -41,7 +41,7 @@ abstract class BudzetsDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "budzets.db"
-        const val VERSION = 3
+        const val VERSION = 4
 
         /**
          * Never add a destructive-migration fallback. A missing migration must fail loudly
@@ -67,6 +67,13 @@ abstract class BudzetsDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        /** v3 → v4: a closure records the interest rate its month was charged at (Q67). Older closes have none. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE month_closures ADD COLUMN interestRateBp INTEGER")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

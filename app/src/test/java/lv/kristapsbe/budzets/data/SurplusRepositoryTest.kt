@@ -3,6 +3,7 @@ package lv.kristapsbe.budzets.data
 import android.database.sqlite.SQLiteConstraintException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -14,11 +15,13 @@ import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
 import lv.kristapsbe.budzets.domain.model.Category
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Outcome
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.ok
 import lv.kristapsbe.budzets.domain.surplus.BoostStatus
 import lv.kristapsbe.budzets.domain.surplus.ClosureError
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.domain.surplus.SurplusError
 import lv.kristapsbe.budzets.domain.ym
 import org.junit.Assert.assertEquals
@@ -104,7 +107,7 @@ class SurplusRepositoryTest : DbTest() {
         seedMarch()
         surplus.closeMonth(march).ok()
         // Both legs get the same id, so inserting the second leg violates the primary key.
-        val broken = SurplusRepository(db, budgets, clock) { "duplicate-id" }
+        val broken = SurplusRepository(db, budgets, clock, newId = { "duplicate-id" })
         assertThrows(SQLiteConstraintException::class.java) {
             runBlocking { broken.transfer(SurplusPocket.Category(food.id), SurplusPocket.Category(travel.id), eur(10)) }
         }
@@ -135,7 +138,7 @@ class SurplusRepositoryTest : DbTest() {
         seedMarch()
         surplus.closeMonth(march).ok()
         surplus.addOneOff(april, eur(25)).ok()
-        val broken = SurplusRepository(db, budgets, clock) { "duplicate-id" }
+        val broken = SurplusRepository(db, budgets, clock, newId = { "duplicate-id" })
         assertThrows(SQLiteConstraintException::class.java) {
             runBlocking { broken.transferFromAll(SurplusPocket.Category(travel.id), eur(110)) }
         }
@@ -217,7 +220,7 @@ class SurplusRepositoryTest : DbTest() {
         assertEquals(SurplusError.InsufficientSurplus(eur(125)), surplus.allocateBoostFromAll(travel.id, april, eur(126)).err())
         assertEquals(SurplusError.MonthInPast, surplus.allocateBoostFromAll(travel.id, march, eur(1)).err())
 
-        val broken = SurplusRepository(db, budgets, clock) { "duplicate-id" }
+        val broken = SurplusRepository(db, budgets, clock, newId = { "duplicate-id" })
         assertThrows(SQLiteConstraintException::class.java) {
             runBlocking { broken.allocateBoostFromAll(travel.id, april, eur(110)) }
         }
@@ -275,5 +278,61 @@ class SurplusRepositoryTest : DbTest() {
         val reopened = flow.first { it.latest?.isClosed == false }
         assertTrue(reopened.review.recorded.isEmpty())
         assertEquals(mapOf(pocket to eur(6)), reopened.review.pending)
+    }
+
+    @Test
+    fun `interest is estimated at today's rate until the month is closed, then locked with its rate until reopened`() = runTest {
+        // February leaves Food €120 in debt, and March adds €100 more. (A March close that paid
+        // February's debt off couldn't be reopened: that rule is unchanged.)
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = eur(500).minor), ym("2026-02"))
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = eur(500).minor), ym("2026-02"))
+        expenses.add(eur(620), food.id, LocalDate.of(2026, 2, 3))
+        expenses.add(eur(600), food.id, LocalDate.of(2026, 3, 3))
+        surplus.closeMonth(ym("2026-02")).ok()
+        val pocket = SurplusPocket.Category(food.id)
+
+        val rate = MutableStateFlow(InterestRate(1_200))
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = rate)
+        val flow = rated.observeCloseState(march)
+        val estimate = flow.first()
+        assertEquals(InterestFigure(eur(1, 20), InterestRate(1_200), isCharged = false, mapOf(pocket to eur(1, 20))), estimate.interest)
+
+        rate.value = InterestRate(600)
+        assertEquals(eur(0, 60), flow.first { it.interest.rate == InterestRate(600) }.interest.amount)
+
+        val closure = rated.closeMonth(march).ok()
+        assertEquals(InterestRate(600), closure.interestRate)
+        val charged = flow.first { it.latest?.isClosed == true }.interest
+        assertEquals(InterestFigure(eur(0, 60), InterestRate(600), isCharged = true, mapOf(pocket to eur(0, 60))), charged)
+        // February's €120, March's €100 and March's interest on the €120.
+        assertEquals(eur(-220, -60), rated.balances.first().getValue(pocket))
+
+        // A rate change later doesn't touch the closed month.
+        rate.value = InterestRate(2_400)
+        assertEquals(charged, flow.first { it.latest?.isClosed == true }.interest)
+        // February was closed with interest off.
+        assertEquals(mapOf(ym("2026-02") to InterestRate.OFF, march to InterestRate(600)), rated.closedRates.first())
+
+        // Reopening gives the interest back; the month is estimated again, at today's rate.
+        rated.reopenMonth(march).ok()
+        val reopened = flow.first { it.latest?.isClosed == false }.interest
+        assertEquals(InterestFigure(eur(2, 40), InterestRate(2_400), isCharged = false, mapOf(pocket to eur(2, 40))), reopened)
+        assertEquals(eur(-120), rated.balances.first().getValue(pocket))
+
+        assertEquals(InterestRate(2_400), rated.closeMonth(march).ok().interestRate)
+        assertEquals(eur(-222, -40), rated.balances.first().getValue(pocket))
+    }
+
+    @Test
+    fun `without a rate nothing is charged, as before`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = eur(500).minor), ym("2026-02"))
+        expenses.add(eur(620), food.id, LocalDate.of(2026, 2, 3))
+        surplus.closeMonth(ym("2026-02")).ok()
+
+        assertEquals(InterestFigure(eur(0), InterestRate.OFF, isCharged = false), surplus.observeCloseState(march).first().interest)
+        assertEquals(InterestRate.OFF, surplus.closeMonth(march).ok().interestRate)
+        assertTrue(surplus.ledger.first().none { it.type.isInterest })
     }
 }

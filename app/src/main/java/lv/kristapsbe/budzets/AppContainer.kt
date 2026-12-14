@@ -34,7 +34,7 @@ class AppContainer(context: Context) {
     val categories by lazy { CategoryRepository(database, clock, newId) }
     val expenses by lazy { ExpenseRepository(database, clock, newId) }
     val budgets by lazy { BudgetRepository(database, clock, newId) }
-    val surplus by lazy { SurplusRepository(database, budgets, clock, newId) }
+    val surplus by lazy { SurplusRepository(database, budgets, clock, newId, interestRate = settings.interestRate) }
     val settings by lazy {
         SettingsRepository(
             PreferenceDataStoreFactory.create { appContext.preferencesDataStoreFile(SETTINGS_FILE) },

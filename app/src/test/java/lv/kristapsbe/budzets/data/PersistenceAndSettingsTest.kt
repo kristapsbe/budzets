@@ -21,6 +21,7 @@ import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.ok
 import lv.kristapsbe.budzets.domain.ym
 import org.junit.Assert.assertEquals
@@ -106,6 +107,13 @@ class PersistenceAndSettingsTest {
             assertEquals(SettingsRepository.MAX_ONE_OFF_NOTE_LENGTH, settings.oneOffNote.first()!!.length)
             settings.setOneOffNote("   ")
             assertNull(settings.oneOffNote.first())
+
+            // Q67: off until set, kept as set, and off again removes it.
+            assertTrue(settings.interestRate.first().isOff)
+            settings.setInterestRate(InterestRate(1_250))
+            assertEquals(InterestRate(1_250), settings.interestRate.first())
+            settings.setInterestRate(InterestRate.OFF)
+            assertTrue(settings.interestRate.first().isOff)
         } finally {
             scope.cancel()
         }

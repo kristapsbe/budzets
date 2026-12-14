@@ -452,6 +452,34 @@
     <string name="forecast_legend_range">Likely range</string>
     <string name="forecast_legend_month_end">Likely month end</string>
 
+    <!-- Interest on debt (Q67–Q70) -->
+    <string name="interest_rate_value">%1$s%% a year</string>
+    <string name="interest_rate_off">Off</string>
+    <string name="settings_interest">Interest on debt</string>
+    <string name="interest_off_hint">Off. Set a yearly rate to charge yourself interest on debt.</string>
+    <string name="interest_rate_hint">Each month you’re in debt costs a twelfth of this yearly rate, on that month’s average debt. It’s added to the debt when you close the month. Closed months keep the rate they were closed at. Leave it empty or at 0 to turn it off.</string>
+    <string name="interest_rate_label">Yearly rate</string>
+    <string name="interest_rate_suffix" formatted="false">% a year</string>
+    <string name="interest_rate_invalid">Enter a rate from 0 to 100, with up to two decimals</string>
+    <string name="breakdown_interest">Interest %1$s</string>
+    <string name="history_interest">Interest on debt, %1$s</string>
+    <string name="history_interest_reversed">Interest taken back, %1$s</string>
+    <string name="close_line_interest">Interest on its debt: %1$s</string>
+    <string name="close_interest_estimate">%1$s, on this month’s average debt. Added to the debt when you close the month.</string>
+    <string name="close_interest_charged">Added to the debt at %1$s when the month was closed</string>
+    <string name="overview_interest_estimate">Interest for this month: about %1$s</string>
+    <string name="overview_interest_charged">Interest charged for this month: %1$s</string>
+    <string name="interest_legend_past_year">Past 12 months</string>
+    <string name="interest_legend_overall">Overall</string>
+    <string name="interest_month_charged">Interest charged: %1$s</string>
+    <string name="interest_month_would_charge">Interest if closed now: %1$s</string>
+    <string name="interest_month_none">No interest</string>
+    <string name="interest_totals">Past 12 months: %1$s · Overall: %2$s</string>
+    <string name="interest_lines_same">Until interest is more than a year old, both lines are the same.</string>
+    <string name="history_surplus_part_interest">Interest on debt: %1$s</string>
+    <string name="amount_with_rate" translatable="false">%1$s (%2$s)</string>
+    <!-- end interest -->
+
     <string-array name="starter_categories">
         <item>Groceries</item>
         <item>Eating out</item>

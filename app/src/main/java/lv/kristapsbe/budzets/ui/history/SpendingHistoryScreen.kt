@@ -72,6 +72,7 @@ import lv.kristapsbe.budzets.domain.forecast.ForecastBasis
 import lv.kristapsbe.budzets.domain.forecast.ForecastRules
 import lv.kristapsbe.budzets.domain.forecast.ForecastStack
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.surplus.InterestMonth
 import lv.kristapsbe.budzets.domain.surplus.MonthSurplus
 import lv.kristapsbe.budzets.ui.components.ErrorState
 import lv.kristapsbe.budzets.ui.components.LoadingIndicator
@@ -140,11 +141,13 @@ private fun ReadyContent(state: SpendingHistoryUiState.Ready, actions: SpendingH
     val spendingScale = remember(state.months, state.forecast, unit) { spendingScale(state.months, unit, state.forecast) }
     val surplusScale = remember(state.surplus, state.later, state.forecast, unit) { surplusScale(state.surplus + state.later, unit, state.forecast) }
     val burnDownScale = remember(state.burnDown, unit) { state.burnDown?.let { burnDownScale(it, unit) } }
+    val interestScale = remember(state.interest, unit) { state.interest?.let { interestScale(it, unit) } }
     val spendingTicks = spendingScale.ticks.map { money.formatWhole(Money(it)) }
     val surplusTicks = surplusScale.ticks.map { money.formatWhole(Money(it)) }
     val burnDownTicks = burnDownScale?.ticks.orEmpty().map { money.formatWhole(Money(it)) }
+    val interestTicks = interestScale?.ticks.orEmpty().map { money.formatWhole(Money(it)) }
     // Shared, so the month charts' months line up and scroll together, and every plot starts at the same x.
-    val axisWidth = axisWidth(spendingTicks + surplusTicks + burnDownTicks)
+    val axisWidth = axisWidth(spendingTicks + surplusTicks + burnDownTicks + interestTicks)
     val scroll = rememberScrollState()
     OpenOnCurrentMonth(scroll, ahead = state.aheadMonths.size)
     val hasSpending = state.months.any { it.segments.isNotEmpty() }
@@ -185,6 +188,15 @@ private fun ReadyContent(state: SpendingHistoryUiState.Ready, actions: SpendingH
         ChartHeading(stringResource(R.string.history_surplus_heading), inset)
         SurplusChart(state, surplusScale, surplusTicks, axisWidth, scroll, money, locale, actions.onSelectMonth, Modifier.fillMaxWidth().then(inset))
         SurplusLegend(state, inset)
+        // Q70: once interest is on or has been charged. Above the breakdown, so selecting a month doesn't move it.
+        if (state.interest != null && interestScale != null) {
+            ChartHeading(stringResource(R.string.settings_interest), inset)
+            InterestChart(
+                state, state.interest, interestScale, interestTicks, axisWidth, scroll, money, locale, actions.onSelectMonth,
+                Modifier.fillMaxWidth().then(inset),
+            )
+            InterestLegend(state.interest, inset)
+        }
         state.selected?.let { MonthBreakdown(state, it, money, locale, actions.onToggleHighlight, inset) }
         state.selectedForecast?.let { ForecastBreakdown(state, it, money, locale, actions.onToggleHighlight, inset) }
         state.selectedLater?.let { LaterBreakdown(state, it, money, locale, inset) }
@@ -324,6 +336,31 @@ private fun BurnDownLegend(burnDown: BurnDown, modifier: Modifier) {
 @Composable
 private fun ChartHeading(text: String, modifier: Modifier) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.semantics { heading() })
+}
+
+/**
+ * What the interest chart's lines mean (Q70), and the hollow dot of a month not closed yet. While no
+ * interest is more than a year old the two lines are one, which the words say.
+ */
+@Composable
+private fun InterestLegend(interest: List<InterestMonth>, modifier: Modifier) {
+    val colors = chartColors
+    val lineColor = MaterialTheme.colorScheme.onSurface
+    val ringColor = MaterialTheme.colorScheme.surface
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LegendKey(stringResource(R.string.interest_legend_past_year)) { LineKey(colors.negative, dotAt = 0.5f) }
+            LegendKey(stringResource(R.string.interest_legend_overall)) { LineKey(lineColor, dotAt = 0.5f) }
+            if (interest.any { !it.isClosed }) {
+                LegendKey(stringResource(R.string.history_legend_not_closed)) {
+                    Canvas(Modifier.size(12.dp)) { drawRingedDot(center, lineColor, ringColor, hollow = true) }
+                }
+            }
+        }
+        if (interest.any { it.overall.isPositive } && interest.all { it.pastYear == it.overall }) {
+            Text(stringResource(R.string.interest_lines_same), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** What the surplus chart's marks mean; the words never take the marks' colours. */
@@ -488,12 +525,13 @@ private fun MonthBreakdown(
         }
         state.selectedSurplus?.let { surplus ->
             WarningText(surplusSentence(surplus, money), warning = surplus.result?.isNegative == true, style = MaterialTheme.typography.bodyMedium)
-            // With boosts or one-offs in it, the result isn't what the close screen shows, so it's split.
+            // With boosts, one-offs or interest in it, the result is more than closing the month, so it's split.
             val closing = surplus.closing
-            if (closing != null && (!surplus.boosts.isZero || !surplus.oneOffs.isZero)) {
+            if (closing != null && (!surplus.boosts.isZero || !surplus.oneOffs.isZero || !surplus.interest.isZero)) {
                 SurplusPart(stringResource(R.string.history_surplus_part_closing, signed(closing, money)))
                 if (!surplus.boosts.isZero) SurplusPart(stringResource(R.string.history_surplus_part_boosts, signed(surplus.boosts, money)))
                 if (!surplus.oneOffs.isZero) SurplusPart(stringResource(R.string.history_surplus_part_one_offs, signed(surplus.oneOffs, money)))
+                if (!surplus.interest.isZero) SurplusPart(stringResource(R.string.history_surplus_part_interest, signed(surplus.interest, money)))
             }
             Text(
                 stringResource(R.string.history_surplus_after, money.format(surplus.runningTotal)),
@@ -504,6 +542,15 @@ private fun MonthBreakdown(
             state.forecast?.monthEnd?.takeIf { surplus.month == state.currentMonth }?.let { end ->
                 Text(monthEndSentence(end.result.expected, money), style = MaterialTheme.typography.bodyMedium)
             }
+        }
+        // Q70: the month's interest on debt and the totals the interest chart draws.
+        state.selectedInterest?.let { interest ->
+            WarningText(interestSentence(interest, money), warning = interest.amount.isPositive, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                interestTotals(interest, money),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         HorizontalDivider()
         if (stack.segments.isEmpty()) {

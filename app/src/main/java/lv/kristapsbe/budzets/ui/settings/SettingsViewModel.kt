@@ -27,6 +27,7 @@ import lv.kristapsbe.budzets.data.backup.BackupRepository
 import lv.kristapsbe.budzets.data.repository.ExpenseRepository
 import lv.kristapsbe.budzets.data.repository.SettingsRepository
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Outcome
 import java.io.IOException
 import java.time.Clock
@@ -78,11 +79,13 @@ sealed interface SettingsUiState {
         val appVersion: String,
         /** Shown under the amount when adding a one-off boost (Q49); null when not set. */
         val oneOffNote: String? = null,
+        /** The yearly interest charged on debt when a month is closed (Q67). */
+        val interestRate: InterestRate = InterestRate.OFF,
     ) : SettingsUiState
 }
 
 /**
- * Backup, restore and its undo, plus the currency and the one-off boost note. A chosen backup is checked completely before
+ * Backup, restore and its undo, plus the currency, the one-off boost note and the interest on debt. A chosen backup is checked completely before
  * the confirmation is shown; nothing changes until the user confirms. The chosen file is held in
  * memory only: after process death the user picks it again, since the file permission is gone too.
  */
@@ -106,8 +109,9 @@ class SettingsViewModel(
             expenses.hasMonetaryData,
             settings.lastBackupAt,
             backups.lastRestoreAt,
-            combine(busy, pending, settings.oneOffNote, ::Triple),
-        ) { currency, hasData, lastBackup, lastRestore, (working, chosen, oneOffNote) ->
+            combine(busy, pending, combine(settings.oneOffNote, settings.interestRate, ::Pair), ::Triple),
+        ) { currency, hasData, lastBackup, lastRestore, (working, chosen, texts) ->
+            val (oneOffNote, interestRate) = texts
             SettingsUiState.Ready(
                 currency = currency,
                 currencyLocked = hasData,
@@ -117,6 +121,7 @@ class SettingsViewModel(
                 pendingRestore = chosen?.let(::preview),
                 appVersion = appVersion,
                 oneOffNote = oneOffNote,
+                interestRate = interestRate,
             ) as SettingsUiState
         }
             .catch { emit(SettingsUiState.Error(it.message)) }
@@ -195,6 +200,10 @@ class SettingsViewModel(
     /** Blank clears it. */
     fun setOneOffNote(text: String) {
         viewModelScope.launch { settings.setOneOffNote(text) }
+    }
+
+    fun setInterestRate(rate: InterestRate) {
+        viewModelScope.launch { settings.setInterestRate(rate) }
     }
 
     fun messageShown(shown: SettingsMessage) {

@@ -2,6 +2,7 @@ package lv.kristapsbe.budzets.domain.surplus
 
 import lv.kristapsbe.budzets.domain.calculation.MonthSummary
 import lv.kristapsbe.budzets.domain.model.CategoryId
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.LedgerEntryId
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.Outcome
@@ -12,6 +13,10 @@ import java.time.YearMonth
 /**
  * Closing a month. [snapshot] keeps the figures the closure was based on, so a closed month
  * stays stable. [revision] increases each time the month is closed again.
+ *
+ * @property interestRate the yearly rate the month's interest on debt was charged at (Q67), kept
+ *   as it was when closing again after changes. [InterestRate.OFF] when interest was off, and null
+ *   for a month closed before interest existed.
  */
 data class MonthClosure(
     val month: YearMonth,
@@ -19,6 +24,7 @@ data class MonthClosure(
     val closedAt: Instant,
     val snapshot: MonthSummary,
     val reopenedAt: Instant? = null,
+    val interestRate: InterestRate? = null,
 ) {
     val isClosed get() = reopenedAt == null
 }
@@ -73,6 +79,9 @@ fun closingEffect(summary: MonthSummary): Map<SurplusPocket, Money> = buildMap {
  *   "remaining", so it lands in the destination category.
  * - The overall base not assigned to categories is credited to [SurplusPocket.Unallocated].
  * - Closing again after changes posts only the per-pocket difference, as adjustment entries.
+ * - Interest on the debt carried through the month (Q67) is charged when the month is closed,
+ *   and only then: closing again after changes leaves it, and its rate, as they were. Reopening
+ *   takes it back (Q68), so the next close charges it again, at the rate in force then.
  */
 class MonthFinalizer(
     private val newId: () -> String,
@@ -88,19 +97,23 @@ class MonthFinalizer(
 
     /**
      * Closes a month for the first time, re-closes it after changes, or closes it again after a reopen.
-     * [latest] is the most recent closure record for the month, if any.
+     * [latest] is the most recent closure record for the month, if any. [interest] is the month's
+     * interest on debt (Q67), charged unless the month is already closed; null charges none and
+     * records no rate.
      */
     fun close(
         ledger: List<LedgerEntry>,
         latest: MonthClosure?,
         summary: MonthSummary,
         currentMonth: YearMonth,
+        interest: MonthInterest? = null,
     ): Outcome<ClosureResult, ClosureError> {
         val month = summary.month
         if (month > currentMonth) return Outcome.Err(ClosureError.MonthInFuture)
 
         val deltas = deltas(ledger, summary)
-        if (latest != null && latest.isClosed && deltas.isEmpty()) return Outcome.Err(ClosureError.NothingToChange)
+        val reclosing = latest != null && latest.isClosed
+        if (reclosing && deltas.isEmpty()) return Outcome.Err(ClosureError.NothingToChange)
 
         val firstClosure = ledger.none { it.type.isClosure && it.sourceMonth == month }
         val at = now()
@@ -114,22 +127,30 @@ class MonthFinalizer(
             val amount = if (delta.isNegative) -delta else delta
             LedgerEntry(LedgerEntryId(newId()), type, pocket, amount, at, sourceMonth = month)
         }
-        val closure = MonthClosure(month, (latest?.revision ?: 0) + 1, at, summary)
-        return Outcome.Ok(ClosureResult(closure, entries))
+        // Interest is charged once per close: a re-close keeps what the close charged, and its rate.
+        val charges = interest?.takeIf { !reclosing && SurplusLedger.interestNet(ledger, month).isEmpty() }
+        val interestEntries = charges?.perPocket.orEmpty().map { (pocket, amount) ->
+            LedgerEntry(LedgerEntryId(newId()), LedgerEntryType.INTEREST_CHARGE, pocket, amount, at, sourceMonth = month)
+        }
+        val rate = if (reclosing) latest?.interestRate else interest?.rate
+        val closure = MonthClosure(month, (latest?.revision ?: 0) + 1, at, summary, interestRate = rate)
+        return Outcome.Ok(ClosureResult(closure, entries + interestEntries))
     }
 
     /**
-     * Reverses a closed month's net ledger effect. Refused if any pocket would drop below zero
-     * because its surplus has already been moved or reserved. The money of [deleted] categories
-     * counts as Unallocated for that check; the reversal itself goes on the pockets the closes
-     * posted to, so it cancels them exactly.
+     * Reverses a closed month's net ledger effect, its interest included (Q68). Refused if any
+     * pocket would drop below zero because its surplus has already been moved or reserved. That
+     * check reads the balances without the month's own interest, which the reopen gives back in
+     * the same step, so the rule is the one there was before interest existed. The money of
+     * [deleted] categories counts as Unallocated for it; the reversal itself goes on the pockets
+     * the closes posted to, so it cancels them exactly.
      */
     fun reopen(ledger: List<LedgerEntry>, closure: MonthClosure, deleted: Set<CategoryId> = emptySet()): Outcome<ClosureResult, ClosureError> {
         if (!closure.isClosed) return Outcome.Err(ClosureError.NotClosed)
 
         val net = SurplusLedger.closureNet(ledger, closure.month)
         val merged = SurplusLedger.merged(ledger, deleted)
-        val balances = SurplusLedger.balances(merged)
+        val balances = SurplusLedger.balances(merged.filterNot { it.type.isInterest && it.sourceMonth == closure.month })
         val shortfalls = SurplusLedger.closureNet(merged, closure.month).filterValues { it.isPositive }
             .mapValues { (pocket, credit) -> (balances[pocket] ?: Money.ZERO) - credit }
             .filterValues { it.isNegative }
@@ -141,7 +162,12 @@ class MonthFinalizer(
             val amount = if (value.isNegative) -value else value
             LedgerEntry(LedgerEntryId(newId()), type, pocket, amount, at, sourceMonth = closure.month, note = REOPEN_NOTE)
         }
-        return Outcome.Ok(ClosureResult(closure.copy(reopenedAt = at), entries))
+        val interestBack = SurplusLedger.interestNet(ledger, closure.month).map { (pocket, value) ->
+            val type = if (value.isNegative) LedgerEntryType.INTEREST_REVERSAL else LedgerEntryType.INTEREST_CHARGE
+            val amount = if (value.isNegative) -value else value
+            LedgerEntry(LedgerEntryId(newId()), type, pocket, amount, at, sourceMonth = closure.month, note = REOPEN_NOTE)
+        }
+        return Outcome.Ok(ClosureResult(closure.copy(reopenedAt = at), entries + interestBack))
     }
 
     private fun deltas(ledger: List<LedgerEntry>, summary: MonthSummary): Map<SurplusPocket, Money> = review(ledger, summary).pending

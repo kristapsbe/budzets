@@ -137,6 +137,19 @@ surplus and never netted against it.
   Unallocated, with one boost per pocket that gives. It isn't offered while the category is in
   debt: pay that off first.
 - Closed, past and future months are shown without it, and so is a month with no budget.
+- **Interest (optional).** Settings → *Interest on debt* sets a yearly rate (0–100%, off until
+  set) to charge yourself for carrying debt.
+  - Each category in debt is charged on its average daily debt over the month: a twelfth of the
+    yearly rate for a debt held all month. Paying it off mid-month cuts the charge.
+  - Closing a month adds its interest to the debt, and the month keeps the rate it was charged at.
+    Closing it again after a change doesn't charge again. Reopening it takes the interest back, and
+    the next close charges at the rate then in force.
+  - The Overview says so under Debt: "Interest for this month: about €4.99 (12% a year)" while the
+    month is open, and "Interest charged for this month: €4.65 (12% a year)" once it is closed. The
+    month close screen lists it per category and in its total, and the Surplus tab lists each
+    charge.
+  - Interest not yet charged isn't debt, so it doesn't change the month's figures until the month
+    is closed.
 - **A category with no amount set counts as zero** in any month that has a budget, so everything
   spent in it is over.
 
@@ -201,6 +214,13 @@ Overview's saved surplus less its debt, plus what closing the current month now 
 A one-off boost added for a later month shows too, before forecasts start: the charts then run on to
 that month, marked "(planned)". Its surplus bar holds only what is in the surplus for it already (its
 one-off boosts and any boosts), its spending column stays empty, and the running total counts it.
+
+Once an interest rate is set, or interest has been charged, the surplus chart counts each month's
+interest in its result, and a 4th chart, **Interest on debt**, follows it. It has two lines: the
+interest of the past 12 months (red) and all interest so far (the text colour). Until interest is
+more than a year old they are one line. Closed months show what they were charged. Months not
+closed yet, the current one included, show what closing them now would charge at today's rate, with
+hollow dots. A month's breakdown names its interest and rate.
 
 ## Data, backup and privacy
 

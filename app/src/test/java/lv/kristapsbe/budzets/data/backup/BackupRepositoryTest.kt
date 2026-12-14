@@ -18,6 +18,7 @@ import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Outcome
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.ok
@@ -225,6 +226,34 @@ class BackupRepositoryTest : ViewModelTest() {
         assertNull(settings.oneOffNote.first())
         assertTrue(backups.undoRestore())
         assertEquals("Gifts go to Fun", settings.oneOffNote.first())
+    }
+
+    @Test
+    fun `the interest rate and the rates months were closed at travel with a backup, and an older backup turns interest off`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = eur(500).minor), ym("2026-02"))
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = eur(500).minor), ym("2026-02"))
+        expenses.add(eur(620), food.id, LocalDate.of(2026, 2, 3))
+        surplus.closeMonth(ym("2026-02")).ok() // Food €120 in debt, with interest off
+        settings.setInterestRate(InterestRate(1_200))
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = settings.interestRate)
+        rated.closeMonth(ym("2026-03")).ok() // charged March's interest on the €120
+
+        val backup = decoded(backups.export())
+        assertEquals(1_200, backup.data.settings.interestRateBp)
+        assertEquals(listOf(0, 1_200), backup.data.monthClosures.sortedBy { it.month }.map { it.interestRateBp })
+        assertEquals(listOf(eur(1, 20).minor), backup.data.ledger.filter { it.type == "INTEREST_CHARGE" }.map { it.amountMinor })
+
+        val clean = CleanInstall()
+        clean.backups.restore(backup)
+        assertEquals(InterestRate(1_200), clean.settings.interestRate.first())
+        assertEquals(backup.data, decoded(clean.backups.export()).data)
+        assertEquals(mapOf(ym("2026-02") to InterestRate.OFF, ym("2026-03") to InterestRate(1_200)), clean.surplus.closedRates.first())
+        clean.db.close()
+
+        // A file from before interest existed has no rate, and a restore replaces everything.
+        backups.restore(Backup(3, "1.0", backup.createdAt, backup.data.copy(settings = BackupSettings("EUR"))))
+        assertTrue(settings.interestRate.first().isOff)
     }
 
     @Test

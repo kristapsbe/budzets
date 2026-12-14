@@ -2,9 +2,11 @@ package lv.kristapsbe.budzets.ui.close
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.runTest
+import lv.kristapsbe.budzets.data.repository.SurplusRepository
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
 import lv.kristapsbe.budzets.domain.ok
@@ -161,5 +163,51 @@ class MonthCloseViewModelTest : ViewModelTest() {
         val closedLine = closed.lines.single { it.label.pocket == fun_ }
         assertFalse(closedLine.label.isDeleted)
         assertEquals(eur(-30), closedLine.effect)
+    }
+
+    @Test
+    fun `a month in debt shows its interest, estimated at today's rate, then as charged at the rate it was closed at (Q67)`() = runTest {
+        // February leaves Food €40 in debt; March has €100 of it unspent.
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Overall, BudgetTarget(monthlyMinor = 50_000), ym("2026-02"))
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 50_000), ym("2026-02"))
+        expenses.add(eur(540), food.id, LocalDate.of(2026, 2, 3))
+        expenses.add(eur(400), food.id, LocalDate.of(2026, 3, 3))
+        surplus.closeMonth(ym("2026-02")).ok()
+        settings.setInterestRate(InterestRate(1_200))
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = settings.interestRate)
+        val vm = MonthCloseViewModel(SavedStateHandle(mapOf("month" to "2026-03")), rated, categories, settings, clock).clearedAfterTest()
+        val pocket = SurplusPocket.Category(food.id)
+
+        val open = vm.awaitReady { it.interest.amount.isPositive }
+        assertEquals(InterestRate(1_200), open.interest.rate)
+        assertFalse(open.interest.isCharged)
+        val line = open.lines.single { it.label.pocket == pocket }
+        assertEquals(eur(0, 40), line.interest)
+        assertEquals(DebtChange.PaysOff(eur(40, 40)), line.debtChange)
+        assertEquals(eur(99, 60), open.netEffect)
+
+        vm.close()
+        assertEquals(CloseEvent.Closed, vm.event.awaitFirst { it != null })
+        settings.setInterestRate(InterestRate(600))
+        val closed = vm.awaitReady { it.status == MonthStatus.CLOSED && it.interest.isCharged }
+        assertEquals(eur(0, 40), closed.interest.amount)
+        assertEquals(InterestRate(1_200), closed.interest.rate)
+        assertEquals(eur(99, 60), closed.netEffect)
+        assertEquals(eur(59, 60), rated.balances.awaitFirst { true }[pocket])
+    }
+
+    @Test
+    fun `a future month shows no interest`() = runTest {
+        val food = categories.create("Food")
+        budgets.setTarget(BudgetScope.Category(food.id), BudgetTarget(monthlyMinor = 50_000), ym("2026-02"))
+        expenses.add(eur(540), food.id, LocalDate.of(2026, 2, 3))
+        surplus.closeMonth(ym("2026-02")).ok()
+        settings.setInterestRate(InterestRate(1_200))
+        val rated = SurplusRepository(db, budgets, clock, ids::next, interestRate = settings.interestRate)
+        val vm = MonthCloseViewModel(SavedStateHandle(mapOf("month" to "2026-05")), rated, categories, settings, clock).clearedAfterTest()
+        val state = vm.awaitReady()
+        assertEquals(Money.ZERO, state.interest.amount)
+        assertTrue(state.lines.all { it.interest.isZero })
     }
 }

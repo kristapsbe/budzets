@@ -5,6 +5,7 @@ import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.ui.theme.BudzetsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,7 +48,8 @@ class SettingsContentTest {
         pending: RestorePreview? = null,
         locked: Boolean = false,
         oneOffNote: String? = null,
-    ) = SettingsUiState.Ready(CurrencySpec.DEFAULT, locked, lastBackupAt, lastRestoreAt, busy, pending, "1.0", oneOffNote)
+        interestRate: InterestRate = InterestRate.OFF,
+    ) = SettingsUiState.Ready(CurrencySpec.DEFAULT, locked, lastBackupAt, lastRestoreAt, busy, pending, "1.0", oneOffNote, interestRate)
 
     private fun show(state: SettingsUiState, actions: SettingsActions = SettingsActions()) =
         compose.setContent { BudzetsTheme { SettingsContent(state, actions, zone = riga) } }
@@ -162,13 +165,46 @@ class SettingsContentTest {
     }
 
     @Test
+    fun `interest on debt is off until a rate is set in a dialog, with a point or a comma (Q67)`() {
+        val saved = mutableListOf<InterestRate>()
+        show(ready(), SettingsActions(onInterestRate = { saved += it }))
+        val list = compose.onNode(hasScrollToIndexAction() and keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToNode(hasText("Interest on debt"))
+        compose.onNodeWithText("Off. Set a yearly rate to charge yourself interest on debt.").assertIsDisplayed().performClick()
+
+        compose.onNodeWithText("Each month you’re in debt", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag(INTEREST_RATE_FIELD_TAG).performTextReplacement("12,5")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(listOf(InterestRate(1_250)), saved)
+    }
+
+    @Test
+    fun `a rate is shown as set, and one out of range can't be saved`() {
+        val saved = mutableListOf<InterestRate>()
+        show(ready(interestRate = InterestRate(1_250)), SettingsActions(onInterestRate = { saved += it }))
+        val list = compose.onNode(hasScrollToIndexAction() and keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToNode(hasText("Interest on debt"))
+        compose.onNodeWithText("12.5% a year").assertIsDisplayed().performClick()
+
+        compose.onNodeWithTag(INTEREST_RATE_FIELD_TAG).assertTextContains("12.5")
+        compose.onNodeWithTag(INTEREST_RATE_FIELD_TAG).performTextReplacement("101")
+        compose.onNodeWithText("Enter a rate from 0 to 100, with up to two decimals").assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        // Empty turns it off.
+        compose.onNodeWithTag(INTEREST_RATE_FIELD_TAG).performTextReplacement("")
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals(listOf(InterestRate.OFF), saved)
+    }
+
+    @Test
     fun `explains budgets, privacy and versions`() {
         show(ready())
         val list = compose.onNode(hasScrollToIndexAction() and keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         list.performScrollToNode(hasText("the highest monthly amount is used", substring = true))
         list.performScrollToNode(hasText("Your data stays on this phone", substring = true))
         list.performScrollToNode(hasText("Budzets 1.0"))
-        list.performScrollToNode(hasText("Data version 3 · backup format 3"))
-        compose.onNodeWithText("Data version 3 · backup format 3").assertIsDisplayed()
+        list.performScrollToNode(hasText("Data version 4 · backup format 4"))
+        compose.onNodeWithText("Data version 4 · backup format 4").assertIsDisplayed()
     }
 }

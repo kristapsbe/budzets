@@ -12,6 +12,7 @@ import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.BudgetScope
 import lv.kristapsbe.budzets.domain.model.BudgetTarget
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Outcome
 import lv.kristapsbe.budzets.domain.ok
 import lv.kristapsbe.budzets.domain.ym
@@ -181,6 +182,17 @@ class SettingsViewModelTest : ViewModelTest() {
         assertEquals("Gifts go to Fun", settings.oneOffNote.first())
         vm.setOneOffNote("")
         assertNull(vm.awaitReady { it.oneOffNote == null }.oneOffNote)
+    }
+
+    @Test
+    fun `the interest rate is shown, saved and turned off (Q67)`() = runTest {
+        val vm = settingsVm()
+        assertTrue(vm.awaitReady().interestRate.isOff)
+        vm.setInterestRate(InterestRate(1_250))
+        assertEquals(InterestRate(1_250), vm.awaitReady { !it.interestRate.isOff }.interestRate)
+        assertEquals(InterestRate(1_250), settings.interestRate.first())
+        vm.setInterestRate(InterestRate.OFF)
+        assertTrue(vm.awaitReady { it.interestRate.isOff }.interestRate.isOff)
     }
 
     @Test

@@ -2,6 +2,7 @@ package lv.kristapsbe.budzets.data.backup
 
 import lv.kristapsbe.budzets.domain.calculation.AmountParser
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.surplus.BoostStatus
 import lv.kristapsbe.budzets.domain.surplus.LedgerEntryType
 import java.time.Instant
@@ -21,6 +22,7 @@ internal object BackupValidator {
         }
 
         check(runCatching { CurrencySpec.of(data.settings.currencyCode) }.isSuccess) { "unknown currency ${data.settings.currencyCode}" }
+        check(isRate(data.settings.interestRateBp)) { "interest rate out of range" }
 
         val categoryIds = data.categories.map { it.id }.toSet()
         val ledgerIds = data.ledger.map { it.id }.toSet()
@@ -62,6 +64,9 @@ internal object BackupValidator {
             check(l.amountMinor > 0) { "ledger ${l.id}: amount must be positive" }
             check(l.pocketCategoryId == null || l.pocketCategoryId in categoryIds) { "ledger ${l.id}: unknown pocket" }
             check(l.sourceMonth == null || isMonth(l.sourceMonth)) { "ledger ${l.id}: sourceMonth" }
+            check(l.sourceMonth != null || LedgerEntryType.entries.none { it.name == l.type && it.belongsToSourceMonth }) {
+                "ledger ${l.id}: ${l.type} without a sourceMonth"
+            }
             check(l.targetMonth == null || isMonth(l.targetMonth)) { "ledger ${l.id}: targetMonth" }
             check(l.relatedEntryId == null || l.relatedEntryId in ledgerIds) { "ledger ${l.id}: unknown related entry" }
             check(l.boostId == null || l.boostId in boostIds) { "ledger ${l.id}: unknown boost" }
@@ -82,6 +87,7 @@ internal object BackupValidator {
             check(isMonth(m.month)) { "$name: month" }
             check(m.revision >= 1) { "$name: revision" }
             check(m.overallBaseMinor == null || m.overallBaseMinor >= 0) { "$name: overall base" }
+            check(isRate(m.interestRateBp)) { "$name: interest rate out of range" }
             check(isInstant(m.closedAt) && (m.reopenedAt == null || isInstant(m.reopenedAt))) { "$name: timestamps" }
             unique("$name category", m.categories.map { it.categoryId })?.let(::add)
             for (c in m.categories) {
@@ -94,6 +100,7 @@ internal object BackupValidator {
     private fun unique(what: String, keys: List<String>): String? =
         keys.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.firstOrNull()?.let { "duplicate $what $it" }
 
+    private fun isRate(basisPoints: Int?) = basisPoints == null || basisPoints in 0..InterestRate.MAX_BASIS_POINTS
     private fun isMonth(text: String) = runCatching { YearMonth.parse(text) }.isSuccess
     private fun isDate(text: String) = runCatching { LocalDate.parse(text) }.isSuccess
     private fun isInstant(text: String) = runCatching { Instant.parse(text) }.isSuccess

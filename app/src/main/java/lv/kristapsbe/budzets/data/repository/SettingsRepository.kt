@@ -3,12 +3,14 @@ package lv.kristapsbe.budzets.data.repository
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.canSwitchCurrency
 import java.time.Instant
 
@@ -37,6 +39,19 @@ class SettingsRepository(
     suspend fun setOneOffNote(text: String?) {
         val note = text?.trim()?.take(MAX_ONE_OFF_NOTE_LENGTH)?.takeIf { it.isNotEmpty() }
         dataStore.edit { prefs -> if (note == null) prefs.remove(ONE_OFF_NOTE) else prefs[ONE_OFF_NOTE] = note }
+    }
+
+    /**
+     * The yearly interest charged on debt when a month is closed (Q67); [InterestRate.OFF] until
+     * one is set. A stored value out of range reads as off.
+     */
+    val interestRate: Flow<InterestRate> = dataStore.data.map { prefs ->
+        prefs[INTEREST_RATE_BP]?.takeIf { it in 0..InterestRate.MAX_BASIS_POINTS }?.let(::InterestRate) ?: InterestRate.OFF
+    }.distinctUntilChanged()
+
+    /** [InterestRate.OFF] removes it. */
+    suspend fun setInterestRate(rate: InterestRate) {
+        dataStore.edit { prefs -> if (rate.isOff) prefs.remove(INTEREST_RATE_BP) else prefs[INTEREST_RATE_BP] = rate.basisPoints }
     }
 
     /** When the current data was put in place by a restore that can still be undone; null otherwise. */
@@ -80,6 +95,7 @@ class SettingsRepository(
 
         private val CURRENCY = stringPreferencesKey("currency_code")
         private val ONE_OFF_NOTE = stringPreferencesKey("one_off_note")
+        private val INTEREST_RATE_BP = intPreferencesKey("debt_interest_rate_bp")
         private val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         private val LAST_RESTORE_AT = longPreferencesKey("last_restore_at")
     }

@@ -129,4 +129,16 @@ class PaidOffTest {
 
         assertEquals(mapOf(dec(1) to eur(30)), paidOff(ledger))
     }
+
+    @Test
+    fun `interest charged for an earlier month is carried in like its close, so a pay-off that day counts in full`() {
+        val ledger = listOf(
+            closed(LedgerEntryType.FINALIZE_DEBIT, FUN_POCKET, eur(100), "2026-12-02T09:00", november),
+            closed(LedgerEntryType.FINALIZE_CREDIT, SurplusPocket.Unallocated, eur(200), "2026-12-02T09:00", november),
+            // November's interest (Q67), charged on the 2nd with its close.
+            closed(LedgerEntryType.INTEREST_CHARGE, FUN_POCKET, eur(1), "2026-12-02T09:00", november),
+        ) + transfer(SurplusPocket.Unallocated, FUN_POCKET, eur(101), "2026-12-02T10:00")
+
+        assertEquals(mapOf(dec(2) to eur(101)), paidOff(ledger))
+    }
 }

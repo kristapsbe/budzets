@@ -18,6 +18,7 @@ import lv.kristapsbe.budzets.domain.model.Category
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.Expense
 import lv.kristapsbe.budzets.domain.model.ExpenseId
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.LedgerEntryId
 import lv.kristapsbe.budzets.domain.model.Money
 import lv.kristapsbe.budzets.domain.model.SurplusPocket
@@ -155,6 +156,7 @@ internal fun MonthClosure.toEntity() = MonthClosureEntity(
     reopenedAt = reopenedAt?.toDb(),
     overallBaseMinor = snapshot.overallBase?.minor,
     overallDerived = snapshot.overallDerived,
+    interestRateBp = interestRate?.basisPoints,
 )
 
 internal fun MonthClosure.toCategoryRows() = snapshot.categories.values.map {
@@ -191,5 +193,6 @@ internal fun MonthClosureEntity.toDomain(rows: List<MonthClosureCategoryEntity>)
         closedAt = closedAt.toInstant(),
         snapshot = MonthSummary(month, overallBaseMinor?.let(::Money), overallDerived, categories),
         reopenedAt = reopenedAt?.toInstant(),
+        interestRate = interestRateBp?.let(::InterestRate),
     )
 }

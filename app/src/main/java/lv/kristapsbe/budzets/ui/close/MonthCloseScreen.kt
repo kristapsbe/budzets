@@ -49,9 +49,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import lv.kristapsbe.budzets.R
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.ui.components.Banner
 import lv.kristapsbe.budzets.ui.components.ErrorState
 import lv.kristapsbe.budzets.ui.components.LoadingIndicator
+import lv.kristapsbe.budzets.ui.components.interestRateText
 import lv.kristapsbe.budzets.ui.components.rememberMoneyFormatter
 import lv.kristapsbe.budzets.ui.surplus.text
 import lv.kristapsbe.budzets.util.MoneyFormatter
@@ -196,6 +198,11 @@ private fun ReviewList(state: MonthCloseUiState.Ready, actions: MonthCloseAction
 
         items(state.lines, key = { it.label.pocket.toString() }) { line -> LineItem(line, money, showPending) }
 
+        // Q67: the month's interest on debt, charged or what closing now would charge.
+        if (state.interest.amount.isPositive) {
+            item(key = "interest") { InterestItem(state.interest, money) }
+        }
+
         item(key = "total") {
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
@@ -256,9 +263,42 @@ private fun LineItem(line: CloseLine, money: MoneyFormatter, showPending: Boolea
             )
             null -> Unit
         }
+        if (line.interest.isPositive) {
+            // The words say "interest", so colour isn't the only signal.
+            Text(
+                stringResource(R.string.close_line_interest, money.format(line.interest)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (showPending && !line.pending.isZero) {
             Text(stringResource(R.string.close_line_total_after, money.format(line.effect)), style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/** The month's interest on debt in all (Q67), and the rate: locked if charged, today's if not. */
+@Composable
+private fun InterestItem(interest: InterestFigure, money: MoneyFormatter) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HorizontalDivider()
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.settings_interest), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                "−" + money.format(interest.amount),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        val rate = interest.rate?.let { interestRateText(it) }
+        val detail = when {
+            !interest.isCharged && rate != null -> stringResource(R.string.close_interest_estimate, rate)
+            rate != null -> stringResource(R.string.close_interest_charged, rate)
+            else -> null
+        }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

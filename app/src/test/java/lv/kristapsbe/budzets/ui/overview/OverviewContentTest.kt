@@ -20,7 +20,9 @@ import lv.kristapsbe.budzets.domain.calculation.PaceCalculator
 import lv.kristapsbe.budzets.domain.eur
 import lv.kristapsbe.budzets.domain.model.CategoryId
 import lv.kristapsbe.budzets.domain.model.CurrencySpec
+import lv.kristapsbe.budzets.domain.model.InterestRate
 import lv.kristapsbe.budzets.domain.model.Money
+import lv.kristapsbe.budzets.domain.surplus.InterestFigure
 import lv.kristapsbe.budzets.domain.ym
 import lv.kristapsbe.budzets.ui.components.awaitEquals
 import lv.kristapsbe.budzets.ui.theme.BudzetsTheme
@@ -156,6 +158,44 @@ class OverviewContentTest {
         compose.onNodeWithText("At the end of April 2026").assertIsDisplayed()
         compose.onNodeWithText("Debt").assertIsDisplayed()
         compose.onNodeWithText("€42.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the month's interest on debt is named under the debt, estimated while open and as charged once closed (Q67)`() {
+        val foodSummary = CategorySummary(food, eur(300), Money.ZERO, eur(100))
+        val summary = MonthSummary(april, eur(600), false, mapOf(food to foodSummary))
+        val rows = listOf(CategoryRow(food, "Food", false, foodSummary))
+        val estimate = InterestFigure(eur(0, 40), InterestRate(1_200), isCharged = false)
+        show(ready(summary, rows, debt = eur(40)).copy(interest = estimate))
+        val list = compose.onNode(verticalList)
+        list.performScrollToNode(hasText("Interest for this month: about €0.40 (12% a year)"))
+        compose.onNodeWithText("Interest for this month: about €0.40 (12% a year)").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a closed month names the interest it charged, at the rate it was closed at`() {
+        val foodSummary = CategorySummary(food, eur(300), Money.ZERO, eur(100))
+        val summary = MonthSummary(april, eur(600), false, mapOf(food to foodSummary))
+        val rows = listOf(CategoryRow(food, "Food", false, foodSummary))
+        show(
+            ready(summary, rows, closeStatus = CloseStatus.CLOSED, debt = eur(40), surplusAtEndOf = april)
+                .copy(interest = InterestFigure(eur(0, 40), InterestRate(1_250), isCharged = true)),
+        )
+        val list = compose.onNode(verticalList)
+        list.performScrollToNode(hasText("Interest charged for this month: €0.40 (12.5% a year)"))
+        compose.onNodeWithText("Interest charged for this month: €0.40 (12.5% a year)").assertIsDisplayed()
+    }
+
+    @Test
+    fun `with no interest to charge nothing is said about it`() {
+        val foodSummary = CategorySummary(food, eur(300), Money.ZERO, eur(100))
+        val summary = MonthSummary(april, eur(600), false, mapOf(food to foodSummary))
+        show(
+            ready(summary, listOf(CategoryRow(food, "Food", false, foodSummary)), debt = eur(40))
+                .copy(interest = InterestFigure(Money.ZERO, InterestRate(1_250), isCharged = false)),
+        )
+        compose.onNode(verticalList).performScrollToNode(hasText("Debt"))
+        compose.onNodeWithText("Interest", substring = true).assertDoesNotExist()
     }
 
     @Test

@@ -47,7 +47,7 @@ data class BackupFailure(val problem: BackupProblem, val detail: String)
  */
 object BackupCodec {
     const val FORMAT = "budzets-backup"
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 4
 
     /** Years of daily expenses come to a few MB; anything far larger isn't ours. */
     const val MAX_BYTES = 64 * 1024 * 1024

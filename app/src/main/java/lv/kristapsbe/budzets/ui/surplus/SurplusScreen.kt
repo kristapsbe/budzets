@@ -252,6 +252,7 @@ private fun PocketItem(
         b.moved.takeIf { !it.isZero }?.let { stringResource(R.string.breakdown_moved, signed(it, money)) },
         b.boosts.takeIf { !it.isZero }?.let { stringResource(R.string.breakdown_boosts, signed(it, money)) },
         b.oneOff.takeIf { !it.isZero }?.let { stringResource(R.string.breakdown_one_off, signed(it, money)) },
+        b.interest.takeIf { !it.isZero }?.let { stringResource(R.string.breakdown_interest, signed(it, money)) },
     )
     ListItem(
         headlineContent = { Text(row.label.text()) },
@@ -314,6 +315,8 @@ private fun HistoryItem(row: HistoryRow, money: MoneyFormatter, locale: Locale, 
         HistoryKind.BOOST_RELEASED -> stringResource(R.string.history_boost_released, other, month)
         HistoryKind.ONE_OFF_ADDED -> stringResource(R.string.history_one_off, month)
         HistoryKind.ONE_OFF_REMOVED -> stringResource(R.string.history_one_off_removed, month)
+        HistoryKind.INTEREST_CHARGED -> stringResource(R.string.history_interest, month)
+        HistoryKind.INTEREST_REVERSED -> stringResource(R.string.history_interest_reversed, month)
     }
     val details = listOfNotNull(
         row.date.dayName(locale, LocalDate.now().year, short = true),
